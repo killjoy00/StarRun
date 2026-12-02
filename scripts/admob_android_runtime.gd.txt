@@ -1,0 +1,160 @@
+extends Node
+# Materialized only into an ad-enabled Android export checkout.
+var host: Node
+var unit_id := ""
+var ad_view: AdView
+var listener: AdListener
+var init_listener: OnInitializationCompleteListener
+var pending_form: ConsentForm
+var loaded := false
+var wanted := false
+var shown := false
+var consent_started := false
+var status_checked := false
+var consent_ready := false
+var initialized := false
+var session_blocked := false
+
+func setup(owner: Node, banner_id: String) -> void:
+	host = owner
+	unit_id = banner_id
+
+func set_display_for_mode(screen: String) -> void:
+	var next_wanted := screen in ["menu", "results"]
+	if next_wanted != wanted:
+		wanted = next_wanted
+		_apply_visibility()
+	if not wanted or session_blocked:
+		return
+	if pending_form != null:
+		var form := pending_form
+		pending_form = null
+		form.show(_form_dismissed)
+	elif not consent_started:
+		_begin_consent()
+	elif consent_ready and initialized and ad_view == null:
+		_start_banner()
+
+func _begin_consent() -> void:
+	consent_started = true
+	if OS.get_name() != "Android" or unit_id.is_empty() or not Engine.has_singleton("PoingGodotAdMob") or not Engine.has_singleton("PoingGodotAdMobConsentInformation"):
+		session_blocked = true
+		return
+	# Delay until a safe screen, after onboarding. No ad request until a
+	# fresh successful UMP update, and any required form, have completed.
+	UserMessagingPlatform.consent_information.update(ConsentRequestParameters.new(), _consent_success, _consent_error)
+
+func _consent_success() -> void:
+	status_checked = true
+	var info := UserMessagingPlatform.consent_information
+	if info.get_consent_status() == info.ConsentStatus.REQUIRED:
+		if info.get_is_consent_form_available():
+			UserMessagingPlatform.load_consent_form(_form_loaded, _consent_error)
+		else:
+			session_blocked = true
+	else:
+		_check_consent()
+
+func _form_loaded(form: ConsentForm) -> void:
+	# Never present a late UMP callback over combat or a draft choice.
+	if wanted:
+		form.show(_form_dismissed)
+	else:
+		pending_form = form
+
+func _form_dismissed(error: FormError) -> void:
+	if error != null:
+		_consent_error(error)
+		return
+	_check_consent()
+
+func _consent_error(_error: FormError) -> void:
+	session_blocked = true
+	push_warning("Android ad consent unavailable; no ads this session.")
+
+func _check_consent() -> void:
+	if session_blocked or consent_ready or not status_checked:
+		return
+	var info := UserMessagingPlatform.consent_information
+	var status := info.get_consent_status()
+	if status != info.ConsentStatus.OBTAINED and status != info.ConsentStatus.NOT_REQUIRED:
+		session_blocked = true
+		return
+	consent_ready = true
+	var request_config := RequestConfiguration.new()
+	request_config.max_ad_content_rating = RequestConfiguration.MAX_AD_CONTENT_RATING_PG
+	MobileAds.set_request_configuration(request_config)
+	init_listener = OnInitializationCompleteListener.new()
+	init_listener.on_initialization_complete = _on_initialized
+	MobileAds.initialize(init_listener)
+
+func _on_initialized(_status: InitializationStatus) -> void:
+	initialized = true
+	if wanted:
+		_start_banner()
+
+func _start_banner() -> void:
+	if session_blocked or not wanted or not consent_ready or not initialized or ad_view != null:
+		return
+	listener = AdListener.new()
+	listener.on_ad_loaded = _on_ad_loaded
+	listener.on_ad_failed_to_load = _on_ad_failed
+	ad_view = AdView.new(unit_id, AdSize.BANNER, AdPosition.BOTTOM)
+	ad_view.ad_listener = listener
+	ad_view.hide()
+	ad_view.load_ad(AdRequest.new())
+
+func _on_ad_loaded() -> void:
+	if session_blocked or ad_view == null:
+		return
+	loaded = true
+	_apply_visibility()
+
+func _on_ad_failed(_error: LoadAdError) -> void:
+	# Do not issue repeated requests on every frame if no ad is available.
+	session_blocked = true
+	_remove_banner()
+
+func _apply_visibility() -> void:
+	var next_shown := loaded and wanted and not session_blocked
+	if next_shown == shown:
+		return
+	shown = next_shown
+	if ad_view != null:
+		if shown:
+			ad_view.show()
+		else:
+			ad_view.hide()
+	if is_instance_valid(host):
+		host.call("_on_ad_banner_visibility", shown)
+
+func _remove_banner() -> void:
+	loaded = false
+	_apply_visibility()
+	if ad_view != null:
+		ad_view.destroy()
+		ad_view = null
+
+func privacy_options_required() -> bool:
+	if not status_checked:
+		return false
+	var info := UserMessagingPlatform.consent_information
+	return info.get_privacy_options_requirement_status() == info.PrivacyOptionsRequirementStatus.REQUIRED
+
+func show_privacy_options() -> void:
+	if not privacy_options_required():
+		return
+	# Stop requests immediately; do not reuse an ad loaded before a change.
+	session_blocked = true
+	_remove_banner()
+	UserMessagingPlatform.show_privacy_options_form(_privacy_options_dismissed)
+
+func _privacy_options_dismissed(error: FormError) -> void:
+	if error != null:
+		push_warning("Could not show Android ad privacy choices.")
+	# Re-evaluate consent on next app launch, not in the current session.
+
+func _exit_tree() -> void:
+	if ad_view != null:
+		ad_view.destroy()
+		ad_view = null
