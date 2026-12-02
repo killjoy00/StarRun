@@ -55,9 +55,13 @@ func _consent_success() -> void:
 	else:
 		_check_consent()
 
+func _eligible_now() -> bool:
+	# Recheck the host screen, not only the last frame's wanted flag.
+	return is_instance_valid(host) and str(host.call("_native_banner_screen")) in ["menu", "results"]
+
 func _form_loaded(form: ConsentForm) -> void:
 	# Never present a late UMP callback over combat or a draft choice.
-	if wanted:
+	if wanted and _eligible_now():
 		form.show(_form_dismissed)
 	else:
 		pending_form = form
@@ -94,7 +98,7 @@ func _on_initialized(_status: InitializationStatus) -> void:
 		_start_banner()
 
 func _start_banner() -> void:
-	if session_blocked or not wanted or not consent_ready or not initialized or ad_view != null:
+	if session_blocked or not wanted or not _eligible_now() or not consent_ready or not initialized or ad_view != null:
 		return
 	listener = AdListener.new()
 	listener.on_ad_loaded = _on_ad_loaded
@@ -116,17 +120,17 @@ func _on_ad_failed(_error: LoadAdError) -> void:
 	_remove_banner()
 
 func _apply_visibility() -> void:
-	var next_shown := loaded and wanted and not session_blocked
+	var next_shown := loaded and wanted and _eligible_now() and not session_blocked
 	if next_shown == shown:
 		return
 	shown = next_shown
-	if ad_view != null:
-		if shown:
-			ad_view.show()
-		else:
-			ad_view.hide()
+	# Reserve room before showing; remove the native overlay before restoring it.
+	if not shown and ad_view != null:
+		ad_view.hide()
 	if is_instance_valid(host):
 		host.call("_on_ad_banner_visibility", shown)
+	if shown and ad_view != null:
+		ad_view.show()
 
 func _remove_banner() -> void:
 	loaded = false
