@@ -226,8 +226,7 @@ func _ready() -> void:
 		_save_profile()
 
 
-# The iPhone ad SDK is installed only during ad-enabled native exports.
-# On all other platforms this controller does nothing.
+# iOS purchase gating remains separate from the Android banner configuration.
 func _ad_monetization_enabled() -> bool:
 	var path := "res://data/admob.json"
 	if not FileAccess.file_exists(path):
@@ -237,9 +236,12 @@ func _ad_monetization_enabled() -> bool:
 
 
 func _initialize_native_banner() -> void:
-	if OS.get_name() != "iOS" or bool(profile.get("remove_ads", false)):
+	var platform := OS.get_name()
+	if platform not in ["iOS", "Android"]:
 		return
-	var cfg_path := "res://data/admob.json"
+	if platform == "iOS" and bool(profile.get("remove_ads", false)):
+		return
+	var cfg_path := "res://data/admob_android.json" if platform == "Android" else "res://data/admob.json"
 	if not FileAccess.file_exists(cfg_path):
 		return
 	var cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string(cfg_path))
@@ -267,7 +269,7 @@ func _show_ad_privacy_options() -> void:
 		native_ad_banner.call("show_privacy_options")
 
 func _on_remove_ads_store_changed() -> void:
-	if is_instance_valid(native_ad_banner):
+	if OS.get_name() == "iOS" and is_instance_valid(native_ad_banner):
 		native_ad_banner.call("set_entitlement_checked", bool(remove_ads_store.checked))
 		native_ad_banner.call("set_ads_removed", bool(remove_ads_store.owned))
 	if mode == "settings":
@@ -846,7 +848,8 @@ func _page(alpha: float = 1.0, scroll: bool = true, width: float = 520.0, phone_
 	var w := minf(width, maxf(1.0, screen.x - side_margin * 2.0))
 	var frame := VBoxContainer.new()
 	frame.position = Vector2((screen.x - w) * 0.5, float(inset.top) + 4.0)
-	var reserved_ad_height := 64.0 if ad_banner_visible and mode in ["menu", "results"] else 0.0
+	var banner_space := 80.0 if OS.get_name() == "Android" else 64.0
+	var reserved_ad_height := banner_space if ad_banner_visible and mode in ["menu", "results"] else 0.0
 	frame.size = Vector2(w, screen.y - float(inset.top) - float(inset.bottom) - 8.0 - reserved_ad_height)
 	frame.add_theme_constant_override("separation", 14)
 	overlay.add_child(frame)
@@ -3539,7 +3542,11 @@ func _start_flight(announce: bool = true) -> void:
 
 func _process(delta: float) -> void:
 	if is_instance_valid(native_ad_banner):
-		native_ad_banner.call("set_display_for_mode", mode)
+		# Android onboarding remains entirely ad-free, including the opening menu.
+		var ad_screen := mode
+		if OS.get_name() == "Android" and (str(profile.get("intro_status", "available")) == "available" or (flight_started and sim.intro_run)):
+			ad_screen = "intro"
+		native_ad_banner.call("set_display_for_mode", ad_screen)
 	_advance_toast(delta)
 	game_center.update(delta)
 	visual_time += delta * (_combat_speed() if mode == "playing" else 1.0)
