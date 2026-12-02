@@ -36,6 +36,9 @@ jobs:
       - name: Install pinned Godot
         run: bash tools/install-godot.sh
       - name: Export signed AAB with disposable test signing key
+        env:
+          # PR artifacts exercise the real SDK with Google demo IDs, never production ads.
+          STARRUN_ANDROID_ADMOB_TEST_MODE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         shell: bash
         run: |
           set -euo pipefail
