@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "app_id": "ca-app-pub-1217971050094766~2989728940",
+  "banner_unit_id": "ca-app-pub-1217971050094766/9035603405",
+  "notes": "Android production serving disabled until app ownership/readiness, consent, policy, test-device QA and release approval are verified. Explicit CI test mode uses Google Android demo IDs in disposable checkout only."
+}
