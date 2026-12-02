@@ -56,6 +56,8 @@ print(f"Android versionName={name}, versionCode={code}")
 PY
 fi
 
+bash tools/install-admob-android.sh
+
 godot --headless --path . --script tools/generate-android-icon.gd
 test -s assets/android-icon.png
 godot --headless --path . --editor --import --quit 2>&1 | tee "$work/import.log"
@@ -106,4 +108,20 @@ grep -Fq 'android.permission.VIBRATE' "$work/compiled-AndroidManifest.xml" || {
   echo "::error::Compiled manifest lacks android.permission.VIBRATE; haptics would not work"
   exit 1
 }
+python3 - "$work/compiled-AndroidManifest.xml" <<'PY'
+import json, sys, xml.etree.ElementTree as ET
+cfg = json.load(open("data/admob_android.json"))
+root = ET.parse(sys.argv[1]).getroot()
+a = "{http://schemas.android.com/apk/res/android}"
+meta = {e.get(a + "name"): e.get(a + "value") for e in root.findall("./application/meta-data")}
+permissions = {e.get(a + "name") for e in root.findall("./uses-permission")}
+key = "com.google.android.gms.ads.APPLICATION_ID"
+if cfg.get("enabled"):
+    assert meta.get(key) == cfg["app_id"], "Compiled Android AdMob app ID missing or wrong"
+    assert "android.permission.INTERNET" in permissions, "AdMob requires INTERNET permission"
+    assert not any("CONFIGURATION_ERROR" in k for k in meta if k), "AdMob plugin reports missing libraries"
+else:
+    assert key not in meta, "Ads disabled but compiled manifest contains AdMob app ID"
+print("Compiled Android AdMob manifest mode verified:", "enabled" if cfg.get("enabled") else "disabled")
+PY
 echo "Built signed Star/Run Android App Bundle with optional portrait hardware for com.rsm.starrun"
