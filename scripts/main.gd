@@ -3540,13 +3540,15 @@ func _start_flight(announce: bool = true) -> void:
 			"ready": _finish_intermission()
 			_: _show_stage_clear()
 
+func _native_banner_screen() -> String:
+	# Android onboarding remains entirely ad-free, including the opening menu.
+	if OS.get_name() == "Android" and (str(profile.get("intro_status", "available")) == "available" or (flight_started and sim.intro_run)):
+		return "intro"
+	return mode
+
 func _process(delta: float) -> void:
 	if is_instance_valid(native_ad_banner):
-		# Android onboarding remains entirely ad-free, including the opening menu.
-		var ad_screen := mode
-		if OS.get_name() == "Android" and (str(profile.get("intro_status", "available")) == "available" or (flight_started and sim.intro_run)):
-			ad_screen = "intro"
-		native_ad_banner.call("set_display_for_mode", ad_screen)
+		native_ad_banner.call("set_display_for_mode", _native_banner_screen())
 	_advance_toast(delta)
 	game_center.update(delta)
 	visual_time += delta * (_combat_speed() if mode == "playing" else 1.0)
