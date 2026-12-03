@@ -73,3 +73,27 @@ jobs:
             assets/android-icon.png
           if-no-files-found: error
           retention-days: 14
+      - name: Enable KVM for Android ad runtime smoke
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/android-admob-')
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install actual demo AAB and observe consent and banner callbacks
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/android-admob-')
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tools/android-admob-emulator-smoke.sh
+      - name: Preserve demo runtime evidence
+        if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/android-admob-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: StarRun-Android-AdMob-runtime-evidence
+          path: build/android/admob-smoke/
+          if-no-files-found: warn
+          retention-days: 14
