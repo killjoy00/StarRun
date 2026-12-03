@@ -1,5 +1,10 @@
 extends Node
 # Materialized only into an ad-enabled Android export checkout.
+# Consent remains fail-closed; only safe screens can start a request.
+const MIN_RETRY_MS := 60000
+const MAX_RETRY_MS := 300000
+const MAX_ATTEMPTS := 5
+const REQUIRED_PLUGINS := ["PoingGodotAdMob", "PoingGodotAdMobAdView", "PoingGodotAdMobConsentInformation", "PoingGodotAdMobUserMessagingPlatform"]
 var host: Node
 var unit_id := ""
 var ad_view: AdView
@@ -14,21 +19,38 @@ var status_checked := false
 var consent_ready := false
 var initialized := false
 var session_blocked := false
+var retry_at_ms := 0
+var failures := 0
+var status_text := "Waiting for menu"
+var last_error := ""
+var impression_seen := false
 
 func setup(owner: Node, banner_id: String) -> void:
 	host = owner
 	unit_id = banner_id
+	_report("Runtime configured")
+
+func _report(message: String) -> void:
+	status_text = message
+	print("STARRUN_ADS: " + message)
+
+func diagnostic_status() -> String:
+	var detail := status_text
+	if not last_error.is_empty():
+		detail += " (last: " + last_error + ")"
+	return detail
 
 func set_display_for_mode(screen: String) -> void:
 	var next_wanted := screen in ["menu", "results"]
 	if next_wanted != wanted:
 		wanted = next_wanted
 		_apply_visibility()
-	if not wanted or session_blocked:
+	if not wanted or session_blocked or Time.get_ticks_msec() < retry_at_ms:
 		return
 	if pending_form != null:
 		var form := pending_form
 		pending_form = null
+		_report("Showing consent choices")
 		form.show(_form_dismissed)
 	elif not consent_started:
 		_begin_consent()
@@ -37,11 +59,16 @@ func set_display_for_mode(screen: String) -> void:
 
 func _begin_consent() -> void:
 	consent_started = true
-	if OS.get_name() != "Android" or unit_id.is_empty() or not Engine.has_singleton("PoingGodotAdMob") or not Engine.has_singleton("PoingGodotAdMobConsentInformation"):
+	if OS.get_name() != "Android" or unit_id.is_empty():
 		session_blocked = true
+		_report("Invalid Android ad configuration")
 		return
-	# Delay until a safe screen, after onboarding. No ad request until a
-	# fresh successful UMP update, and any required form, have completed.
+	for plugin in REQUIRED_PLUGINS:
+		if not Engine.has_singleton(plugin):
+			session_blocked = true
+			_report("Missing native plugin: " + plugin)
+			return
+	_report("Consent requested")
 	UserMessagingPlatform.consent_information.update(ConsentRequestParameters.new(), _consent_success, _consent_error)
 
 func _consent_success() -> void:
@@ -49,19 +76,19 @@ func _consent_success() -> void:
 	var info := UserMessagingPlatform.consent_information
 	if info.get_consent_status() == info.ConsentStatus.REQUIRED:
 		if info.get_is_consent_form_available():
+			_report("Loading consent choices")
 			UserMessagingPlatform.load_consent_form(_form_loaded, _consent_error)
 		else:
-			session_blocked = true
+			_consent_retry("Consent form unavailable")
 	else:
 		_check_consent()
 
 func _eligible_now() -> bool:
-	# Recheck the host screen, not only the last frame's wanted flag.
 	return is_instance_valid(host) and str(host.call("_native_banner_screen")) in ["menu", "results"]
 
 func _form_loaded(form: ConsentForm) -> void:
-	# Never present a late UMP callback over combat or a draft choice.
 	if wanted and _eligible_now():
+		_report("Showing consent choices")
 		form.show(_form_dismissed)
 	else:
 		pending_form = form
@@ -72,9 +99,28 @@ func _form_dismissed(error: FormError) -> void:
 		return
 	_check_consent()
 
-func _consent_error(_error: FormError) -> void:
-	session_blocked = true
-	push_warning("Android ad consent unavailable; no ads this session.")
+func _consent_error(error: FormError) -> void:
+	var code := str(error.error_code) if error != null else "unknown"
+	_consent_retry("Consent error " + code)
+
+func _consent_retry(reason: String) -> void:
+	# Never fall back to an unauthorized request. Try a fresh consent
+	# update later, only on a safe screen and with bounded backoff.
+	consent_started = false
+	consent_ready = false
+	pending_form = null
+	_schedule_retry(reason)
+
+func _schedule_retry(reason: String) -> void:
+	last_error = reason
+	failures += 1
+	if failures >= MAX_ATTEMPTS:
+		session_blocked = true
+		_report("Unavailable this session")
+		return
+	var delay := mini(MAX_RETRY_MS, MIN_RETRY_MS * (1 << (failures - 1)))
+	retry_at_ms = Time.get_ticks_msec() + delay
+	_report("Retry in %ds: %s" % [delay / 1000, reason])
 
 func _check_consent() -> void:
 	if session_blocked or consent_ready or not status_checked:
@@ -82,55 +128,76 @@ func _check_consent() -> void:
 	var info := UserMessagingPlatform.consent_information
 	var status := info.get_consent_status()
 	if status != info.ConsentStatus.OBTAINED and status != info.ConsentStatus.NOT_REQUIRED:
-		session_blocked = true
+		_consent_retry("Consent not ready (%d)" % status)
 		return
 	consent_ready = true
+	_report("Consent ready")
 	var request_config := RequestConfiguration.new()
 	request_config.max_ad_content_rating = RequestConfiguration.MAX_AD_CONTENT_RATING_PG
 	MobileAds.set_request_configuration(request_config)
 	init_listener = OnInitializationCompleteListener.new()
 	init_listener.on_initialization_complete = _on_initialized
+	_report("Initializing SDK")
 	MobileAds.initialize(init_listener)
 
 func _on_initialized(_status: InitializationStatus) -> void:
+	if session_blocked or initialized:
+		return
 	initialized = true
+	_report("SDK initialized")
 	if wanted:
 		_start_banner()
 
 func _start_banner() -> void:
-	if session_blocked or not wanted or not _eligible_now() or not consent_ready or not initialized or ad_view != null:
+	if session_blocked or not wanted or not _eligible_now() or not consent_ready or not initialized or ad_view != null or Time.get_ticks_msec() < retry_at_ms:
 		return
 	listener = AdListener.new()
 	listener.on_ad_loaded = _on_ad_loaded
 	listener.on_ad_failed_to_load = _on_ad_failed
+	listener.on_ad_impression = _on_ad_impression
 	ad_view = AdView.new(unit_id, AdSize.BANNER, AdPosition.BOTTOM)
 	ad_view.ad_listener = listener
 	ad_view.hide()
+	_report("Banner requested")
 	ad_view.load_ad(AdRequest.new())
 
 func _on_ad_loaded() -> void:
 	if session_blocked or ad_view == null:
 		return
 	loaded = true
+	failures = 0
+	retry_at_ms = 0
+	last_error = ""
+	_report("Banner loaded")
 	_apply_visibility()
 
-func _on_ad_failed(_error: LoadAdError) -> void:
-	# Do not issue repeated requests on every frame if no ad is available.
-	session_blocked = true
+func _on_ad_failed(error: LoadAdError) -> void:
+	if session_blocked or ad_view == null:
+		return
+	var code := str(error.code) if error != null else "unknown"
+	# No fill/network errors are expected sometimes. Never retry every
+	# frame, never display an empty reserved ad slot.
 	_remove_banner()
+	_schedule_retry("Banner load error " + code)
+
+func _on_ad_impression() -> void:
+	impression_seen = true
+	_report("Banner impression")
 
 func _apply_visibility() -> void:
 	var next_shown := loaded and wanted and _eligible_now() and not session_blocked
 	if next_shown == shown:
 		return
 	shown = next_shown
-	# Reserve room before showing; remove the native overlay before restoring it.
 	if not shown and ad_view != null:
 		ad_view.hide()
 	if is_instance_valid(host):
 		host.call("_on_ad_banner_visibility", shown)
 	if shown and ad_view != null:
 		ad_view.show()
+		_report("Banner visible")
+	elif loaded:
+		_report("Banner hidden outside menu/results")
 
 func _remove_banner() -> void:
 	loaded = false
@@ -148,15 +215,15 @@ func privacy_options_required() -> bool:
 func show_privacy_options() -> void:
 	if not privacy_options_required():
 		return
-	# Stop requests immediately; do not reuse an ad loaded before a change.
 	session_blocked = true
 	_remove_banner()
+	_report("Privacy choices opened; ads paused")
 	UserMessagingPlatform.show_privacy_options_form(_privacy_options_dismissed)
 
 func _privacy_options_dismissed(error: FormError) -> void:
 	if error != null:
-		push_warning("Could not show Android ad privacy choices.")
-	# Re-evaluate consent on next app launch, not in the current session.
+		last_error = "Privacy error " + str(error.error_code)
+	_report("Restart app to refresh ad consent")
 
 func _exit_tree() -> void:
 	if ad_view != null:

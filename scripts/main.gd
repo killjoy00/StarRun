@@ -144,6 +144,7 @@ var toast_queue: Array = []
 var toast_clock := 0.0
 var native_ad_banner: Node = null
 var ad_banner_visible := false
+var android_ad_status := "Not configured"
 var remove_ads_store: Node = null
 
 func _ready() -> void:
@@ -243,16 +244,28 @@ func _initialize_native_banner() -> void:
 		return
 	var cfg_path := "res://data/admob_android.json" if platform == "Android" else "res://data/admob.json"
 	if not FileAccess.file_exists(cfg_path):
+		android_ad_status = "Ad configuration missing"
+		if platform == "Android":
+			print("STARRUN_ADS: " + android_ad_status)
 		return
 	var cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string(cfg_path))
 	if not cfg is Dictionary or not bool(cfg.get("enabled", false)):
+		android_ad_status = "Ads disabled in this build"
+		if platform == "Android":
+			print("STARRUN_ADS: " + android_ad_status)
 		return
 	var runtime_path := "res://scripts/admob_native_runtime.gd"
 	if not ResourceLoader.exists(runtime_path):
+		android_ad_status = "Native ad runtime missing"
 		push_warning("AdMob enabled but no native runtime was exported.")
+		if platform == "Android":
+			print("STARRUN_ADS: " + android_ad_status)
 		return
 	var native_script: Script = load(runtime_path)
-	if native_script == null:
+	if native_script == null or not native_script.can_instantiate():
+		android_ad_status = "Native ad runtime could not load"
+		if platform == "Android":
+			print("STARRUN_ADS: " + android_ad_status)
 		return
 	native_ad_banner = native_script.new()
 	native_ad_banner.call("setup", self, str(cfg.get("banner_unit_id", "")))
@@ -1672,6 +1685,11 @@ func _show_settings() -> void:
 		restore_button.disabled = not is_instance_valid(remove_ads_store) or not bool(remove_ads_store.store_ready) or bool(remove_ads_store.busy)
 		if is_instance_valid(remove_ads_store):
 			Kit.label(box, str(remove_ads_store.message), 14, Kit.MUTED, true)
+	if OS.get_name() == "Android":
+		var ad_status := android_ad_status
+		if is_instance_valid(native_ad_banner) and native_ad_banner.has_method("diagnostic_status"):
+			ad_status = str(native_ad_banner.call("diagnostic_status"))
+		Kit.label(box, "Advertising: " + ad_status, 14, Kit.MUTED, true)
 	if is_instance_valid(native_ad_banner) and bool(native_ad_banner.call("privacy_options_required")):
 		_ui_button(box, "Ad privacy choices", _show_ad_privacy_options, "secondary", 44)
 	_focus(_ui_button(box, "Done", _close_sheet, "primary", 52))
@@ -3541,8 +3559,9 @@ func _start_flight(announce: bool = true) -> void:
 			_: _show_stage_clear()
 
 func _native_banner_screen() -> String:
-	# Android onboarding remains entirely ad-free, including the opening menu.
-	if OS.get_name() == "Android" and (str(profile.get("intro_status", "available")) == "available" or (flight_started and sim.intro_run)):
+	# Start on the menu even on a fresh install. The scripted first flight
+	# and its results remain ad-free, just like every active flight.
+	if OS.get_name() == "Android" and flight_started and sim.intro_run:
 		return "intro"
 	return mode
 

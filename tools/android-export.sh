@@ -109,7 +109,7 @@ grep -Fq 'android.permission.VIBRATE' "$work/compiled-AndroidManifest.xml" || {
   exit 1
 }
 python3 - "$work/compiled-AndroidManifest.xml" <<'PY'
-import json, sys, xml.etree.ElementTree as ET
+import json, sys, zipfile, xml.etree.ElementTree as ET
 cfg = json.load(open("data/admob_android.json"))
 root = ET.parse(sys.argv[1]).getroot()
 a = "{http://schemas.android.com/apk/res/android}"
@@ -120,6 +120,16 @@ if cfg.get("enabled"):
     assert meta.get(key) == cfg["app_id"], "Compiled Android AdMob app ID missing or wrong"
     assert "android.permission.INTERNET" in permissions, "AdMob requires INTERNET permission"
     assert not any("CONFIGURATION_ERROR" in k for k in meta if k), "AdMob plugin reports missing libraries"
+    for plugin in ("PoingGodotAdMob", "PoingGodotAdMobAdView", "PoingGodotAdMobConsentInformation", "PoingGodotAdMobUserMessagingPlatform"):
+        assert meta.get("org.godotengine.plugin.v2." + plugin), f"Missing native singleton registration: {plugin}"
+    with zipfile.ZipFile("build/android/StarRun.aab") as z:
+        names = z.namelist()
+        configs = [n for n in names if n.endswith("/assets/data/admob_android.json")]
+        assert len(configs) == 1, "Missing or duplicate packaged Android ad configuration"
+        assert json.loads(z.read(configs[0])) == cfg, "Packaged Android ad configuration differs from approved export"
+        assert any(n.endswith("/assets/scripts/admob_native_runtime.gdc") or n.endswith("/assets/scripts/admob_native_runtime.gd") for n in names), "Packaged native ad runtime missing"
+        assert any(n.endswith("/assets/scripts/admob_native_runtime.gd.remap") or n.endswith("/assets/scripts/admob_native_runtime.gd") for n in names), "Packaged script remap missing"
+    print("Packaged Android ad config, runtime and native plugin registrations verified")
 else:
     assert key not in meta, "Ads disabled but compiled manifest contains AdMob app ID"
 print("Compiled Android AdMob manifest mode verified:", "enabled" if cfg.get("enabled") else "disabled")
