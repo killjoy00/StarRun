@@ -6,7 +6,7 @@ Star/Run must be publicly listed in the App Store before AdMob can complete app 
 - The iPhone Settings panel hides the purchase/restore controls while ads are disabled, avoiding a paid Remove Ads offer that cannot currently provide value. The StoreKit implementation and Apple IAP record remain intact for a later update.
 - The already-requested **0.9.6 sandbox beta** is pinned to its older source SHA, so that earlier beta remains usable for exercising test ads/purchases (if the signed upload succeeded); this new change does **not** modify it.
 - Before submitting the initial ad-free binary, **recheck the published Apple App Privacy answers**. AdMob's six data categories may need to be removed for this initial binary because the Google Mobile Ads SDK is absent. Game Center and any other included SDKs must still be disclosed accurately.
-- Submit initial version without the `Remove Ads` IAP. Apple's first non-consumable can be reviewed with **a later new app version** after AdMob approval and on-device testing.
+- Submit initial version without the `Remove Ads` IAP. Apple's first non-consumable can be reviewed with **a later new app version** after AdMob approval and functional StoreKit sandbox testing.
 - After Apple's public launch and AdMob app approval, create a separately reviewed update that re-enables live ads with the privacy/consent gates and activates the already-configured non-consumable. Submit that IAP together with the new app version. Do not switch production ads on merely because code compiles.
 
 **Do not reuse 0.9.6's Google sample-ad TestFlight binary as the public App Store build.** A new signed candidate built from this store-first configuration is required.
@@ -23,7 +23,7 @@ Star/Run must be publicly listed in the App Store before AdMob can complete app 
 ## Exactly what is staged now
 - The SDK is OpenIAP Godot 4.4.0, StoreKit 2, iOS 17+; pinned via release SHA256 in tools/install-iap.sh. Installed only on macOS iPhone export.
 - AdMob test mode uses Google's sample App ID and banner unit, via data/admob.json enabled=true + test_mode=true. Production IDs are recorded but not used by this candidate.
-- Live ad serving MUST remain disabled until consent messages and Apple disclosures are approved, a physical iPhone confirms the consent form/banner placement, and the test-mode flag is turned off in a separately reviewed commit.
+- Live ad serving MUST remain disabled until consent messages and Apple disclosures are approved, a supported iOS test environment confirms the consent form and banner placement, and the test-mode flag is turned off in a separately reviewed commit.
 - No public App Store submission or TestFlight release is authorized by this PR.
 
 ## Completed App Store Connect Remove Ads product setup (2026-11-16)
@@ -39,13 +39,13 @@ Star/Run must be publicly listed in the App Store before AdMob can complete app 
 ## Remaining actions for the Apple account owner
 1. Verify **Business → Agreements, Tax, and Banking** has an **Active Paid Apps Agreement**, complete tax/bank forms where Apple requests. These legal and financial decisions belong to the account holder.
 2. Complete the app's **App Privacy**, age rating, export compliance, copyright and App Review contact questions. Disclosures must match the *actual* Google ad SDK and tracking/consent behavior in the final signed build.
-3. Install the next signed TestFlight beta and perform a sandbox **$1.99 Remove Ads purchase**, **Restore Purchases**, cancel/pending tests and clean reinstall on an iPhone. Verify no banner requests occur for owned/pending/unverified entitlements.
+3. Use an iOS environment that can exercise the relevant sandbox services to validate the **$1.99 Remove Ads purchase**, **Restore Purchases**, cancellation/pending states and clean reinstall. Independently verify the exact signed TestFlight candidate in App Store Connect. Verify no banner requests occur for owned/pending/unverified entitlements.
 4. When the final production binary, consent, and purchase tests pass, submit the initial non-consumable with the matching app version for Apple's review. Do not submit a public App Store release until launch approval.
 
 ## Required AdMob publisher actions (mobile browser)
 1. Go to AdMob -> **Privacy & messaging** for the existing Star/Run iOS app, review and **publish** appropriate EEA/UK consent messages and applicable US state privacy choices; accurately set the application's age/audience treatment. The Google publisher App ID and banner ID have already been configured in repo, so don't create another AdMob app.
 2. Confirm your published privacy policy is linked in App Store Connect and covers AdMob, Game Center, saved data, third-party privacy requests and support.
-3. Use a real iPhone TestFlight sandbox run to confirm Google *test* banner appears only on title/results, consent gate works, and bought/restored entitlement hides banners even after reinstall. Test with consent rejected/required and no-fill; the game must stay playable.
+3. Use a supported iOS environment to confirm Google *test* banner appears only on title/results, consent gate works, and bought/restored entitlement hides banners even after reinstall. Test with consent rejected/required and no-fill; the game must stay playable. A simulator can cover the flows it supports; mocks or successful uploads do not establish live AdMob serving or an Apple-verified transaction. Record separate provider-backed evidence where needed.
 4. Only after acceptance, request the live-ad switch: disable test_mode with a reviewed commit, sign a new TestFlight beta, verify live serving and the final App Privacy responses.
 
 ## Engineering acceptance

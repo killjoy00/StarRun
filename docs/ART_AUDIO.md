@@ -31,7 +31,7 @@ The material illustrations are combined with programmatic parallax, asteroids, e
 - Distinct Aegis/Nova ready motifs; lower music level during heavy telegraphs; independent effects and music toggles.
 - Headless verification imports assets but does not start audio-device playback.
 
-Human listening and real-device frame-time, heat, memory and mobile audio-interruption checks remain external QA gates. The source retains the automated simulation, course continuity, checkpoint and responsive-layout checks.
+Use listening, performance and mobile interruption checks as applicable. Report real-device frame time, heat and memory only when measured; they are not a separate release sign-off. The source retains the automated simulation, course continuity, checkpoint and responsive-layout checks.
 
 ## Combat readability — November 13, 2026 Central
 

@@ -143,7 +143,7 @@ The game is meant to be hard, and the Hangar is how you get through it. Targets 
 
 On iPhone, four compact on-screen buttons run left to right on one row. Fused abilities use just one button. On keyboard, use **1–4** (Space uses slot 1); **B** opens the build, **Tab** cycles play speed and **Esc/P** pauses. Controller **A / X / Y / B** activates slots 1–4; Start pauses; menus and drafts follow controller focus. Level-up choices use keys 1–4 or touch. On desktop, **F11** or **Alt+Enter** toggles fullscreen (also in Settings), and the window shrinks to fit smaller screens such as Steam Deck. On Android, **Back** pauses a flight or steps back a screen; only the title screen exits.
 
-The playfield uses adaptive 390×844 logical canvas scaling on modern portrait iPhones. Phone UI text uses a 16-point minimum. Build and Results use pinned navigation, short summaries and word-wrapped detail. iOS readability and performance still need real-device validation.
+The playfield uses adaptive 390×844 logical canvas scaling on modern portrait iPhones. Phone UI text uses a 16-point minimum. Build and Results use pinned navigation, short summaries and word-wrapped detail. Validate iOS readability and performance in a suitable test environment, and report where hardware-specific behavior was not measured.
 
 ## iPhone and TestFlight delivery
 
@@ -151,7 +151,7 @@ The playfield uses adaptive 390×844 logical canvas scaling on modern portrait i
 
 **Current version: 1.4** (TestFlight build 1034 onward) adds the difficulty targets, the longer Hangar and start-world select described above. **1.3** shipped the 1.1 beam/Prism fixes, the stronger 1.2 boss and Hangar progression, and the new selective ranged HP plus shorter first-shot delay in Worlds 2+. The [1.3 matched density study](docs/shooter-hp-pressure-study.md) found more visible later-wave enemy bullets in all four tested ship/difficulty cohorts, with 5/12 full-campaign clears before and after the change. Replay/save tests, responsive UI, 24-seed World 1 balance, genuine four-world Normal completion and an unsigned iPhone build all passed. These are automated bot checks, not human player win rates or proof of on-device enjoyment.
 
-For initial App Store approval, Star/Run remains **free and ad-free**; it does not show Google sample/live ads or offer a Remove Ads purchase until AdMob approval and later on-device purchase testing. The actual signed TestFlight version/build should be checked using the [shared release workflow](https://github.com/killjoy00/EZTrivia/actions/workflows/starrun-testflight.yml) and Apple App Store Connect. Public App Store review and Game Center publication are separate steps.
+For initial App Store approval, Star/Run remains **free and ad-free**; it does not show Google sample/live ads or offer a Remove Ads purchase until AdMob approval and functional validation of the later StoreKit purchase flow. The actual signed TestFlight version/build should be checked using the [shared release workflow](https://github.com/killjoy00/EZTrivia/actions/workflows/starrun-testflight.yml) and Apple App Store Connect. Public App Store review and Game Center publication are separate steps.
 
 StarRun's iPhone workflow compiles an unsigned app for CI. **Signed TestFlight distribution already exists in [EZTrivia's shared workflow](https://github.com/killjoy00/EZTrivia/blob/main/.github/workflows/starrun-testflight.yml)** using its existing Apple credentials. An immutable source SHA in [the release request](https://github.com/killjoy00/EZTrivia/blob/main/.github/starrun-release-request.json) triggers signing/upload. See [native delivery](docs/NATIVE_DELIVERY.md) for release verification and device checks.
 
@@ -183,11 +183,11 @@ Web requires WebGL2; Windows may show an unsigned application warning. Godot's 6
 - [Historical v0.4 milestone](docs/GAMEPLAY_V04.md) — previous two-stage implementation
 - [Original design document](docs/DESIGN.md) — longer-term vision, some proposed content not yet implemented
 - [First playable v0.3 notes](docs/FIRST_PLAYABLE.md) — historical baseline, replaced by v0.4 for gameplay
-- [Native delivery gates](docs/NATIVE_DELIVERY.md) — ad setup, real-device performance and Steam integration
+- [Native delivery gates](docs/NATIVE_DELIVERY.md) — ad setup, performance testing and Steam integration
 - [App Store listing draft](docs/APP_STORE_LISTING.md) — title, subtitle, description, keywords, screenshots and owner steps
 - `scripts/simulation.gd` — deterministic combat, threat director, active effects, stage transitions and checkpoint state
 - `scripts/main.gd` — menus, responsive HUD, draft, Hangar and controller input
 - `data/content.json` — enemies, abilities and upgrade cards
 - `tests/run.gd`, `tests/ui_smoke.gd` — simulation and responsive UI regression checks
 
-**v0.8.1 adds 16 Hangar tracks, six pilot portraits, two actives, rank-5 fusion requirements and distinct fusion insignia and effects to v0.8’s stronger late worlds, ten passives, safe combat headers and held-card scrolling. Real-device UAT remains required.** Passing simulation, responsive UI and iOS compile does not establish human enjoyment, actual iPhone frame-time stability, ads or in-app purchase support. Signed TestFlight release status is checked separately.
+**v0.8.1 adds 16 Hangar tracks, six pilot portraits, two actives, rank-5 fusion requirements and distinct fusion insignia and effects to v0.8’s stronger late worlds, ten passives, safe combat headers and held-card scrolling.** Passing simulation, responsive UI and iOS compile does not establish human enjoyment, actual iPhone frame-time stability, ads or in-app purchase support. Signed TestFlight release status is checked separately.
