@@ -23,9 +23,10 @@ Google Play **Android App Bundle (AAB)** under the package ID `com.rsm.starrun`.
   `Input.vibrate_handheld()`. `tools/android-export.sh` fails if the compiled
   manifest lacks it.
 
-Android cannot be called tested on a real phone until a physical Android device has
-been used. Rendering, touchscreen, insets, state persistence, resume/background,
-60 Hz pacing, daily date rollover and four-world boss battles need hardware checks.
+Use an Android emulator or supported device to check rendering, touch, insets,
+state persistence, resume/background, pacing, daily date rollover and all four
+world bosses. Record the test environment and do not label emulator results
+as handset measurements.
 
 ## Play Console portrait-hardware warning (resolved by Android v2)
 
@@ -80,7 +81,8 @@ checkout. Never reuse a Play versionCode; no iOS marketing version is changed.
    the actual shipped ad-free binary; do not claim Android ads, online leaderboards
    or purchases before they exist. Privacy-policy draft: [PRIVACY.md](../PRIVACY.md).
 4. Upload the Play-signed AAB to **Internal testing** using the shared release
-   workflow, then add testers and verify launch and restore on Android hardware.
+   workflow, then add testers and verify launch and restore in a Play-enabled test
+   environment.
    This is **not** a production release.
 5. After Android verification, start any required **closed testing** and obtain
    production access before promoting to a public launch. Personal developer
@@ -117,7 +119,7 @@ three-way upgrade; world/boss; route selection; Hangar; ship and pilot; Daily.
 ## Release guards
 
 Do not publish to `production` in the first pipeline. An Android AAB build
-and a Play Internal release do **not** establish physical-device readiness,
+and a Play Internal release do **not** establish runtime behavior,
 store policy approval, or eligibility for production. Reuse Google Play signing
 and API credentials through the shared EZTrivia repository; do not copy private
 credentials into StarRun or any PR branch.

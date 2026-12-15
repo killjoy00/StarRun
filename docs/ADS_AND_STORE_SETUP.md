@@ -24,7 +24,7 @@
 - No actual ad on the flight HUD (overlays would cover four ability slots), menus with touch decisions, or transition cards.
 - Failure/no fill/consent denied leaves the game completely playable, with no fake ad placeholder.
 - Banner only appears on menu/results if it loaded, with navigation safely above it.
-- Verify banner is not under the home indicator on physical iPhone.
+- Verify the banner clears the iOS home-indicator safe area using a supported simulator or device.
 - If targeting or tracking involves Apple's IDFA, the required App Tracking Transparency permission and Apple App Privacy disclosures must be handled before using that tracking behavior. Do not imply Apple authorization from CI.
 - Update a publicly hosted privacy policy with accurate Google/Apple SDK data disclosures **before live ads or store submission**.
 - Ads can be turned off by config if native bugs arise. **Remove Ads IAP is not implemented** and is a separate feature requiring StoreKit / entitlement tests.
