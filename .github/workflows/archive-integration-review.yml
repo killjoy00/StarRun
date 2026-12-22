@@ -1,6 +1,9 @@
 name: Silent Archive cross-ship real-campaign review
 
 on:
+  push:
+    branches: [claude/elegant-allen-ml1shu]
+    paths: [.github/workflows/archive-integration-review.yml]
   workflow_dispatch:
 
 permissions:

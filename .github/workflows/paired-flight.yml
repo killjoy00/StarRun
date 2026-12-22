@@ -1,4 +1,4 @@
-name: Matched Normal flights (control)
+name: Matched Normal flights (candidate)
 on:
   push:
     branches: [claude/elegant-allen-ml1shu]
