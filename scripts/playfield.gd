@@ -49,9 +49,26 @@ var spectacle_feedback: Array = []
 var seen_spectacle_ids := {}
 var seen_spectacle_order: Array = []
 
+# Change decoration only, one level per sustained slow/fast interval.
+var detail := 2
+var slow_seconds := 0.0
+var fast_seconds := 0.0
+func sample_frame(dt: float) -> void:
+	var elapsed := clampf(dt,0.0,0.2)
+	slow_seconds = slow_seconds + elapsed if dt > 1.0/33 else 0.0
+	fast_seconds = fast_seconds + elapsed if dt < 1.0/48 else 0.0
+	if slow_seconds >= 2.0:
+		detail = maxi(0,detail-1)
+		slow_seconds = 0
+	elif fast_seconds >= 6.0:
+		detail = mini(2,detail+1)
+		fast_seconds = 0
+
 func _process(delta: float) -> void:
 	if host == null or host.sim == null:
 		return
+	if host.mode == "playing":
+		sample_frame(delta)
 	if feedback_sim != host.sim or feedback_stage != host.sim.stage:
 		feedback_sim = host.sim
 		feedback_stage = host.sim.stage
@@ -125,6 +142,7 @@ func _draw() -> void:
 	sim = host.sim
 	profile = host.profile
 	visual_time = host.visual_time
+	var quality := 0 if profile.reduced else detail
 	var ship: Vector2 = sim.ship_position()
 	var velocity: Vector2 = sim.ship_velocity()
 	var drift := Vector2((270 - ship.x) * 0.13, sin(visual_time * 0.035) * 22)
@@ -147,17 +165,40 @@ func _draw() -> void:
 	if not sim.secret_entered:
 		_draw_environment(sector, drift)
 	# Three depths of moving starlight sell forward flight without steering the player.
-	for i in range(90):
+	for i in range([24,52,90][quality]):
 		var depth := 0.35 + (i % 4) * 0.24
 		var p := Vector2(fposmod(i * 137.51 + drift.x * depth, 540), fposmod(i * 97.13 + visual_time * (85 + depth * 180), 960))
 		var color := Color(0.82, 0.86, 1.0, 0.16 + depth * 0.25) if sector != 4 else Color(1.0, 0.76, 0.45, 0.16 + depth * 0.25)
 		draw_line(p, p + Vector2(-velocity.x * 0.025, 5.0 + depth * 11), color, 1)
-	for i in range(0 if sim.secret_entered else (9 if visual_stage == 1 else (3 if visual_stage == 2 else 0))):
+	for i in range(0 if sim.secret_entered or quality == 0 else (9 if visual_stage == 1 else (3 if visual_stage == 2 else 0))):
 		var depth := 0.35 + (i % 3) * 0.3
 		var p := Vector2(fposmod(i * 173.7 + 35 + drift.x * depth, 600) - 30, fposmod(i * 231.2 + visual_time * (95 + depth * 110), 1120) - 80)
 		_asteroid(p, 10 + (i % 3) * 13, i, depth)
-	if not sim.secret_entered and not profile.reduced:
+	if not sim.secret_entered and quality == 2:
 		_draw_distant_battle(visual_stage)
+	# Oblique light shaft, a distant orbital limb and broken navigation rings.
+	var sky := Color(["6396b5","4f8bea","f39348","b076dc","56dfc1"][4 if sim.secret_entered else visual_stage-1])
+	var moon := Vector2(460,260) + drift*0.6
+	if not sim.secret_entered:
+		match visual_stage:
+			1:
+				draw_circle(moon,165,Color("051322",0.32))
+				draw_arc(moon,165,2.0,4.85,48,Color(sky,0.26),3,true)
+			2:
+				for i in range(3):
+					draw_arc(Vector2(20,220),175+i*21,0.1,1.8,48,Color(sky,0.14),7,true)
+			3:
+				for x in [18,522]:
+					for y in range(9):
+						draw_rect(Rect2(x-9,fposmod(y*130+drift.y*3,1080)-80,18,79),Color(sky,0.18))
+			4:
+				for i in range(4):
+					draw_arc(Vector2(270,280),115+i*18,0,TAU,6,Color(sky,0.16),4,true)
+	if quality > 0:
+		for i in range(quality*3):
+			var x := 64.0*i + drift.x
+			draw_line(Vector2(x,-40),Vector2(x-330,850),Color(sky,0.035),32.0,true)
+	draw_rect(Rect2(0,0,540,960),Color("030b18",0.15))
 	# Exact two-second preview remains fair on curved flight paths.
 	for i in range(2, 25):
 		var p: Vector2 = sim.ship_position(sim.time + i / 12.0)
@@ -211,19 +252,8 @@ func _draw() -> void:
 		_draw_warp(host.warp_clock)
 	if not crashing:
 		_draw_boss_panel()
-	# Minimal edge framing lets the artwork breathe while bars stay readable.
-	for edge in [0, 1]:
-		draw_rect(Rect2(edge * 520, 0, 20, 960), Color(0.01, 0.025, 0.04, 0.18))
-	draw_rect(Rect2(0, 906, 540, 54), Color(0.015, 0.03, 0.05, 0.85))
-	_bar(Rect2(18, 925, 244, 6), sim.hull / sim.max_hull, CYAN)
-	var shield_down: bool = sim.shield <= 0.0 and sim.max_shield > 0.0
-	_bar(Rect2(278, 925, 244, 6), sim.shield / maxf(1.0, sim.max_shield), SHIELD)
-	if shield_down:
-		draw_string(ThemeDB.fallback_font, Vector2(278, 920), "SHIELD DOWN", HORIZONTAL_ALIGNMENT_LEFT, 244, 15, DANGER)
-		for segment in range(8):
-			draw_line(Vector2(278 + segment * 31, 928), Vector2(298 + segment * 31, 928), DANGER, 3, true)
 	if not sim.intro_run:
-		_bar(Rect2(18, 941, 504, 3), float(sim.xp) / sim.xp_needed(), AMBER)
+		_bar(Rect2(0,956,540,4),float(sim.xp)/sim.xp_needed(),AMBER)
 	if host.banner_clock > 0:
 		draw_string(ThemeDB.fallback_font, Vector2(28, 880), host.banner_text, HORIZONTAL_ALIGNMENT_LEFT, 480, 18, CYAN)
 
@@ -291,6 +321,10 @@ func _draw_boss_panel() -> void:
 			phase_label = "PHASE %d/3 · %s" % [sim.late_boss_phase + 1, phase_label]
 		var phase_color: Color = ArchiveIllustration.phase_tint(sim.archive_phase) if kind == HiddenSector.BOSS and sim.archive_boss_reworked() else (CYAN if sim.stage == 2 else AMBER)
 		draw_string(ThemeDB.fallback_font, Vector2(60,80), phase_label, HORIZONTAL_ALIGNMENT_CENTER, 420, 15, phase_color)
+		var hint: String = sim.counter_hint()
+		if not hint.is_empty():
+			draw_rect(Rect2(40,97,460,28),THREAT_INK)
+			draw_string(ThemeDB.fallback_font,Vector2(40,117),hint,HORIZONTAL_ALIGNMENT_CENTER,460,17,CYAN)
 		return
 
 func _visual_theme_id() -> String:
@@ -549,9 +583,9 @@ func _draw_environment(sector: int, drift: Vector2) -> void:
 func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 	var bank := clampf(velocity.x * 0.004, -0.32, 0.32)
 	var thrust := 30.0 + minf(velocity.length(), 120) * 0.20
-	if not profile.reduced:
+	if not profile.reduced and detail > 0:
 		for side in [-1, 1]:
-			for i in range(12, 0, -1):
+			for i in range(6*detail, 0, -1):
 				var age := i * 0.035
 				var past: Vector2 = sim.ship_position(maxf(0, sim.time - age))
 				var p := past + Vector2(side * 10, 26 + age * 290)
@@ -565,7 +599,7 @@ func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 		draw_colored_polygon(flame, Color(0.24, 0.75, 1.0, 0.65))
 		draw_line(nozzle, nozzle + Vector2(0, thrust * 0.55 * flicker), Color("e5fcff"), 3, true)
 	# Each unlocked chassis now uses its own silhouette and detailed sprite.
-	draw_texture_rect(SHIPS.get(sim.ship_id, SHIPS.vanguard), Rect2(-40, -45, 80, 80), false)
+	draw_texture_rect(SHIPS.get(sim.ship_id, SHIPS.vanguard), Rect2(-46, -51, 92, 92), false)
 	if sim.pulse_timer > 0.15:
 		_glow(Vector2(0, -35), 6, Color(0.6, 1, 0.9, 0.8))
 	draw_set_transform(Vector2.ZERO)
@@ -591,7 +625,7 @@ func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 func _draw_enemy(enemy: Dictionary) -> void:
 	var p: Vector2 = enemy.p
 	var kind: String = enemy.kind
-	if not profile.reduced and not kind.begins_with("boss") and kind not in ["boss_module", "boulder", "station"] and not HiddenSector.ENEMIES.has(kind):
+	if not profile.reduced and detail > 0 and not kind.begins_with("boss") and kind not in ["boss_module", "boulder", "station"] and not HiddenSector.ENEMIES.has(kind):
 		_draw_enemy_exhaust(enemy)
 	if kind == "boss_module":
 		_draw_boss_module(enemy)
@@ -902,7 +936,9 @@ func _draw_projectile(bullet: Dictionary) -> void:
 
 func _draw_threats() -> void:
 	var marked_sources := {}
+	var lane := -1
 	for charge in sim.charges:
+		lane += 1
 		var progress: float = clampf(1.0 - charge.remaining / charge.duration, 0, 1)
 		# The 66px lane matches the existing 33px collision half-width exactly.
 		draw_rect(Rect2(charge.x - 33, 0, 66, 900), Color(THREAT_INK, 0.20))
@@ -914,8 +950,9 @@ func _draw_threats() -> void:
 				draw_line(Vector2(x, y), Vector2(x, y + 12 + progress * 12), DANGER, 2, true)
 		# A fixed countdown stays readable with reduced effects and overlapping FX.
 		var label_x: float = clampf(charge.x - 48, 6, 428)
-		draw_rect(Rect2(label_x - 5, 658, 109, 28), THREAT_INK)
-		draw_string(ThemeDB.fallback_font, Vector2(label_x, 679), "BEAM %.1fs" % charge.remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, DANGER)
+		var row := 658 - lane*32
+		draw_rect(Rect2(label_x - 5, row, 109, 28), THREAT_INK)
+		draw_string(ThemeDB.fallback_font, Vector2(label_x, row+21), ("BEAM %.1fs" if sim.threatens(charge) else "PASS %.1fs") % charge.remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, DANGER)
 		# The warning lane is only half the story: mark the enemy powering it.
 		# Never mark the same boss twice when it charges two lanes at once.
 		# Legacy/visual-test lanes can be anonymous; keep their red warning
