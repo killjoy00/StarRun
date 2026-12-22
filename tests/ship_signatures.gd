@@ -83,6 +83,8 @@ func _initialize() -> void:
 				s.upgrades.arc = 10
 				s.upgrades.seeker = 0
 				s.upgrades.lance = 0
+				s.stage = 2
+				s.build_choices_active = true
 				s.weapon_evolutions.arc = evo
 				s._install_mutation(mutation)
 				s._update_weapons()

@@ -3535,6 +3535,7 @@ func _update_charges() -> void:
 				if aegis_left > 0.0 and upgrades.aegis >= 5:
 					for enemy in enemies:
 						if enemy.id == charge.source:
+							effects.append({"kind":"lance","p":ship_position(),"to":enemy.p,"life":0.38,"max_life":0.38,"born":tick})
 							_damage_enemy(enemy, 60.0, "nova")
 							_log("Aegis reflected the heavy beam")
 				var attacker := boss_name() if boss_spawned else "Heavy lancer"
@@ -4541,7 +4542,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		bonus_cores += salvage_pay
 	# Boss components are targets, but only the core can end a stage or pay a contract.
 	var is_boss := _is_boss(str(enemy.kind))
-	effects.append({"kind": "explosion", "p": enemy.p, "life": 1.5 if is_boss else 0.5, "max_life": 1.5 if is_boss else 0.5, "born": tick, "boss": is_boss})
+	effects.append({"kind": "explosion", "p": enemy.p, "life": 1.5 if is_boss else 0.5, "max_life": 1.5 if is_boss else 0.5, "born": tick, "boss": is_boss, "victim":str(enemy.kind)})
 	var before := charges.size()
 	for charge in charges:
 		if int(charge.source) == int(enemy.id):

@@ -1,6 +1,7 @@
 extends Node2D
 const Liveries = preload("res://scripts/liveries.gd")
 ## Material ship art, parallax debris, banking and layered combat VFX.
+const Arsenal = preload("res://scripts/arsenal_art.gd")
 const FirstFlight = preload("res://scripts/first_flight.gd")
 const HiddenSector = preload("res://scripts/hidden_sector.gd")
 const ArchiveIllustration = preload("res://scripts/archive_illustration.gd")
@@ -139,7 +140,31 @@ func _process(delta: float) -> void:
 			shield_break_clock = 0.75
 
 
+# Per-frame budgets are shared across every hit, not allocated per kill.
+# These are immediate-mode primitives, never scene nodes or physics bodies.
+const CAPS := {"particles":180,"fragments":36,"trails":64,"flashes":3}
+var used := {}
+var effects_enabled := true
+
+func _budget(kind: String, requested: int) -> int:
+	var limit: int = CAPS[kind]
+	if profile.reduced or detail == 0:
+		limit = 36 if kind == "particles" else 0
+	elif detail == 1:
+		limit = maxi(1,limit/2)
+	var take := mini(requested,limit-int(used.get(kind,0)))
+	used[kind] = int(used.get(kind,0))+take
+	return take
+
+func _marks(weapon: String, point: Vector2) -> void:
+	var clock := 0.0 if profile.reduced else visual_time*3
+	Arsenal.mark(self,point,sim.evolution_id(weapon),clock)
+	for entry in sim.mutations:
+		if str(entry).ends_with(weapon) or (weapon == "arc" and entry == "arc_reactor"):
+			Arsenal.mark(self,point,str(entry),-clock)
+
 func _draw() -> void:
+	used.clear()
 	sim = host.sim
 	profile = host.profile
 	visual_time = host.visual_time
@@ -208,8 +233,12 @@ func _draw() -> void:
 		var color := CYAN if shot.weapon in ["pulse", "escort", "engine_hijacker"] else (Color("d8a4ff") if shot.weapon == "barrage" else AMBER)
 		if shot.has("fusion"):
 			color = FusionArt.PALETTES[str(shot.fusion)][0]
+		if shot.weapon in ["pulse","seeker"]:
+			Arsenal.round_art(self,shot,sim.upgrades[shot.weapon],0.0 if profile.reduced else visual_time,_budget("trails",1)>0,color)
+			_marks(shot.weapon,shot.p)
+			continue
 		var direction: Vector2 = shot.v.normalized()
-		if not profile.reduced:
+		if _budget("trails",1)>0:
 			draw_line(shot.p - direction * 27, shot.p, Color(color, 0.12), 8, true)
 		draw_line(shot.p - direction * 17, shot.p, color, 3, true)
 		draw_line(shot.p - direction * 9, shot.p, Color.WHITE, 1.4, true)
@@ -227,9 +256,10 @@ func _draw() -> void:
 	_draw_hijacked_ships()
 	# Friendly effects can be bright; all live threats are composited above them.
 	for effect in sim.effects:
-		if effect.kind not in ["beam", "shield-break", "fusion-formed", "beam-canceled", "elite-broken", "mutation-installed", "mutation-proc", "boss-module-break", "boss-phase-break", "engine-online", "engine-proc", "evolution-proc", "custodian-shield", "archive-feedback"]:
+		if effects_enabled and effect.kind not in ["beam", "shield-break", "fusion-formed", "beam-canceled", "elite-broken", "mutation-installed", "mutation-proc", "boss-module-break", "boss-phase-break", "engine-online", "engine-proc", "evolution-proc", "custodian-shield", "archive-feedback"]:
 			_draw_effect(effect)
-	_draw_spectacle_feedback()
+	if effects_enabled:
+		_draw_spectacle_feedback()
 	if formation_clock > 0.0:
 		_draw_fusion_formed(formation, formation_clock/1.2, 1.0-formation_clock/1.2)
 	for effect in sim.effects:
@@ -477,7 +507,18 @@ func _draw_boss_ceremony(elapsed: float) -> void:
 			if t >= 0 and t < 1.7:
 				var radius := 20.0 + t * 285.0
 				draw_arc(origin, radius, 0, TAU, 72, Color(warm, (1.0 - t / 1.7) * 0.80), 5.0 - pulse * 0.55, true)
-	for spark in range(18 if profile.reduced else 85):
+	# Sections peel off before the central shock front fades. Timed by
+	# the existing celebration clock, never by a second combat event.
+	if elapsed < 1.65:
+		for i in range(_budget("fragments",12)):
+			var age := clampf((elapsed-i%3*0.16)/1.2,0,1)
+			var axis := Vector2.from_angle(i*TAU/12)
+			var pos := origin+axis*(38+age*(108+i*8))
+			draw_set_transform(pos,axis.angle()+age*3)
+			draw_colored_polygon(PackedVector2Array([Vector2(-20,-5),Vector2(15,-11),Vector2(9,11),Vector2(-12,7)]),Color(warm.darkened(0.55),1-age))
+			draw_line(Vector2(-15,0),Vector2(8,4),Color(warm,1-age),3,true)
+			draw_set_transform(Vector2.ZERO)
+	for spark in range(_budget("particles",18 if profile.reduced else 85)):
 		var angle: float = spark * 2.399963 + sin(spark * 0.54) * 0.12
 		var speed: float = 75.0 + fposmod(spark * 73.0, 360.0)
 		var distance: float = minf(elapsed, 2.8) * speed
@@ -603,6 +644,17 @@ func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 		var flame := PackedVector2Array([nozzle + Vector2(-5, 0), nozzle + Vector2(0, thrust * flicker), nozzle + Vector2(5, 0)])
 		draw_colored_polygon(flame, Color(trail,0.78))
 		draw_line(nozzle, nozzle + Vector2(0, thrust * 0.55 * flicker), Color("e5fcff"), 3, true)
+	# Distinct outer rails keep hulls legible at portrait scale.
+	var index: int = Arsenal.SIGNS.keys().find(sim.ship_id)
+	for side in [-1,1]:
+		var tip := Vector2(side*(34+index*2),[-5,-22,13,18,-15,7,-29][index])
+		var base := Vector2(side*18,20)
+		draw_colored_polygon(PackedVector2Array([base,tip,tip+Vector2(-side*5,18),base+Vector2(0,9)]),Color("34526b"))
+		draw_line(base,tip,Color("99e4fa"),2,true)
+	if sim.upgrades.lance > 0 and sim.lance_timer < 0.42 and not sim.enemies.is_empty():
+		var power := clampf(1.0-sim.lance_timer/0.42,0.0,1.0)
+		draw_arc(Vector2(0,-40),19.0-power*12,0,TAU,18,AMBER,2,true)
+		draw_circle(Vector2(0,-40),power*6,Color.WHITE)
 	# Each unlocked chassis now uses its own silhouette and detailed sprite.
 	draw_texture_rect(SHIPS.get(sim.ship_id, SHIPS.vanguard), Rect2(-46, -51, 92, 92), false,Liveries.color(sim.ship_id,"paint",styled))
 	if sim.pulse_timer > 0.15:
@@ -685,6 +737,13 @@ func _draw_enemy(enemy: Dictionary) -> void:
 		# Swarm-pack members are smaller ships flying as one formation.
 		var art_scale := 0.72 if enemy.has("pack_id") else 1.0
 		draw_set_transform(p, bank, Vector2(art_scale, art_scale))
+		if not _custom_enemy(kind):
+			for side in [-1,1]:
+				var wing := size.x*(0.49 if boss else 0.51)
+				var rake: float = [-0.31,-0.18,0.04,0.24,0.38][absi(kind.hash())%5]
+				var tip := Vector2(wing*side,size.y*rake)
+				draw_colored_polygon(PackedVector2Array([Vector2(0,-size.y*0.3),tip,tip+Vector2(-side*wing*0.14,wing*0.32),Vector2.ZERO]),tint.darkened(0.62))
+				draw_line(tip,tip+Vector2(-side*wing*0.14,wing*0.32),tint,2,true)
 		if _custom_enemy(kind):
 			_draw_custom_enemy(kind)
 		else:
@@ -703,6 +762,7 @@ func _draw_enemy(enemy: Dictionary) -> void:
 			for side in [-1,1]:
 				draw_line(Vector2(side*8,-15),Vector2(side*35,28),Color("76fff2"),3)
 		if boss:
+			_damage_sections(enemy,1.0)
 			_glow(Vector2(0,-18),14 + sin(visual_time*4)*2,Color(tint,0.3))
 			# Real module shields remain readable even with reduced effects.
 			# The player's guns prioritize the visibly glowing weak points.
@@ -786,6 +846,16 @@ func _draw_enemy_exhaust(enemy: Dictionary) -> void:
 		var drift := fposmod(visual_time * 2.3 + float(enemy.phase) + i * 0.33, 1.0)
 		draw_circle(p + Vector2(sin(float(enemy.phase) * 5.0 + i) * 6.0 * scale, -18.0 * scale - drift * 30.0 * scale), (1.8 - drift) * scale, Color(1.0, 0.7, 0.4, 0.35 * (1.0 - drift)))
 
+func _damage_sections(e: Dictionary, scale: float) -> void:
+	var ratio := float(e.hp)/maxf(1.0,e.max_hp)
+	for i in range(0 if ratio>0.70 else (1 if ratio>0.32 else 3)):
+		var p: Vector2 = [Vector2(-48,15),Vector2(39,-12),Vector2(18,46)][i]*scale
+		draw_circle(p,15*scale,Color("171424"))
+		draw_polyline(PackedVector2Array([p+Vector2(-22,6)*scale,p,p+Vector2(7,8)*scale,p+Vector2(20,-13)*scale]),Color("ffc188"),2,true)
+		var lift := 20.0 if profile.reduced or detail == 0 else 25.0+sin(visual_time*12+i)*9
+		draw_colored_polygon(PackedVector2Array([p+Vector2(-9,2)*scale,p+Vector2(-4,-lift)*scale,p+Vector2(8,4)*scale]),Color("ff7030"))
+		draw_circle(p,5*scale,Color("ffe7a1"))
+
 func _draw_boss_module(enemy: Dictionary) -> void:
 	var p: Vector2 = enemy.p
 	var role: String = str(enemy.role)
@@ -806,6 +876,7 @@ func _draw_boss_module(enemy: Dictionary) -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(0,-45),Vector2(28,-4),Vector2(0,40),Vector2(-28,-4)]),Color("3d2368"))
 		draw_colored_polygon(PackedVector2Array([Vector2(0,-32),Vector2(14,0),Vector2(0,27),Vector2(-14,0)]),Color(tint,pulse))
 		draw_arc(Vector2.ZERO,34,visual_time,visual_time+PI*1.4,35,Color(tint,0.7),2,true)
+	_damage_sections(enemy,0.36)
 	draw_set_transform(Vector2.ZERO)
 	draw_arc(p, 36, 0, TAU, 42, Color(tint, 0.48), 1.7, true)
 	if bool(enemy.get("phase_objective", false)):
@@ -1164,19 +1235,14 @@ func _draw_effect(effect: Dictionary) -> void:
 			var direction := Vector2.from_angle(spoke * TAU / 4.0 + PI / 4.0)
 			draw_line(p + direction * (radius - 9), p + direction * (radius + 9), Color(SHIELD, alpha), 2.6, true)
 		draw_string(ThemeDB.fallback_font, p + Vector2(-45, -62), "COUNTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(CYAN, alpha))
+	elif effect.kind == "signature":
+		var label: String = Arsenal.SIGNS.get(effect.hull,"")
+		var center := Vector2(clampf(p.x,80,460),clampf(p.y-62,136,850))
+		draw_string(ThemeDB.fallback_font,center-Vector2(80,0),label,HORIZONTAL_ALIGNMENT_CENTER,160,16,Color(CYAN,alpha))
+		draw_arc(p,27+age*30,0,TAU,6+Arsenal.SIGNS.keys().find(effect.hull),Color(CYAN,alpha),2,true)
 	elif effect.kind in ["arc", "lance"]:
-		var end: Vector2 = effect.to
-		var color := Color("bba5ff") if effect.kind == "arc" else Color("ffdb96")
-		if effect.kind == "arc":
-			var points := PackedVector2Array([p])
-			for i in range(1, 8):
-				points.append(p.lerp(end, i / 8.0) + Vector2(sin(i * 19 + effect.born) * 13, 0))
-			points.append(end)
-			draw_polyline(points, Color(color, alpha), 2.5, true)
-		else:
-			draw_line(p, end, Color(color, alpha * 0.12), 16, true)
-			draw_line(p, end, Color(color, alpha), 4, true)
-			draw_line(p, end, Color(1, 1, 1, alpha), 1.5, true)
+		Arsenal.discharge(self,effect,sim.upgrades[effect.kind],0 if profile.reduced else visual_time,profile.reduced or detail == 0)
+		_marks(effect.kind,p.lerp(effect.to,0.25))
 	elif effect.kind in ["barrage", "overdrive", "chrono", "mend"]:
 		var color := Color("a7a1ff") if effect.kind in ["chrono", "barrage"] else Color("a9ffc9")
 		draw_arc(p, 25 + age * 130, 0, TAU, 48, Color(color, alpha * 0.8), 3, true)
@@ -1196,18 +1262,24 @@ func _draw_effect(effect: Dictionary) -> void:
 		draw_line(p, p + Vector2(0, 920), Color(DANGER, alpha * 0.8), 64, true)
 		draw_line(p, p + Vector2(0, 920), Color(1, 0.97, 0.8, alpha), 9, true)
 	elif effect.kind in ["impact", "shield-hit", "hull-hit"]:
-		var color := CYAN if effect.kind == "shield-hit" else AMBER
+		var color := CYAN if effect.kind == "shield-hit" else (DANGER if effect.kind == "hull-hit" else AMBER)
+		if effect.kind == "shield-hit":
+			draw_arc(p,45+age*4,0,TAU,8,Color(CYAN,alpha),3,true)
+		elif effect.kind == "hull-hit":
+			for side in [-1,1]:
+				draw_line(p+Vector2(side*30,-18),p+Vector2(side*42,20),Color(DANGER,alpha),4,true)
 		_glow(p, 3 + age * 10, Color(color, alpha * 0.7))
-		for i in range(5 if profile.reduced else 9):
+		for i in range(_budget("particles",5 if profile.reduced else 9)):
 			var angle: float = i * TAU / 5 + effect.get("born", 0) * 0.17
 			var direction := Vector2.from_angle(angle)
 			draw_line(p + direction * age * 7, p + direction * age * 26, Color(color, alpha), 1.8, true)
 	else:
 		var big: bool = effect.get("boss", false)
 		var radius := (115 if big else 48) * age
-		_glow(p, maxf(1, (32 if big else 15) * alpha), Color(1.0, 0.75, 0.3, alpha))
+		if _budget("flashes",1)>0:
+			_glow(p, maxf(1, (32 if big else 15) * alpha), Color(1.0, 0.75, 0.3, alpha))
 		draw_arc(p, radius + 5, 0, TAU, 48, Color(1, 0.6, 0.2, alpha * 0.65), 2.0, true)
-		var count := 14 if profile.reduced else 40
+		var count := _budget("particles",6 if profile.reduced else 30)
 		if not profile.reduced:
 			draw_circle(p, radius * 0.75, Color(0.35, 0.33, 0.38, alpha * 0.22))
 		for i in range(count):
@@ -1218,11 +1290,17 @@ func _draw_effect(effect: Dictionary) -> void:
 			draw_line(tail, tail + direction * (3 + alpha * 12), Color(1, 0.45 + (i % 3) * 0.15, 0.2, alpha), 1.5, true)
 		# Tumbling hull fragments make kills read as physical wreckage.
 		if not profile.reduced and not big and effect.kind == "explosion":
-			for i in range(4):
+			var victim: String = effect.get("victim","drone")
+			var texture: Texture2D = SHIPS.get(victim,SHIPS.gunship if victim in ["shieldguard","carrier","missile_bomber","ion_frigate","boss_module"] else SHIPS.drone)
+			for i in range(_budget("fragments",4)):
 				var direction := Vector2.from_angle(i * 1.7 + float(effect.get("born", 0)) * 0.31)
 				var center := p + direction * age * (34.0 + i * 9.0)
 				var spin := age * (4.0 + i)
-				draw_colored_polygon(PackedVector2Array([center + Vector2(-3.5, -2).rotated(spin), center + Vector2(3.5, -1).rotated(spin), center + Vector2(1, 3).rotated(spin)]), Color(0.62, 0.68, 0.76, alpha))
+				var tile := texture.get_size()*0.35
+				var corner := texture.get_size()*0.15+tile*Vector2(i%2,i/2)
+				draw_set_transform(center,spin)
+				draw_texture_rect_region(texture,Rect2(-8,-8,16,16),Rect2(corner,tile),Color(Color.WHITE,alpha))
+				draw_set_transform(Vector2.ZERO)
 
 func _draw_fusion_formed(effect: Dictionary, alpha: float, age: float) -> void:
 	var id: String = effect.fusion
