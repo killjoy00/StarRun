@@ -1736,7 +1736,7 @@ func _show_briefing(launch_after: bool = false) -> void:
 	var box := _sheet("How a run works", "How to play", _close_sheet, false)
 	var steps := [
 		["Autopilot", "Your ship steers and shoots by itself. You never aim."],
-		["Abilities", "Tap the four buttons at the bottom to use abilities. Each one recharges after use."],
+		["Abilities", "Tap equipped abilities at the bottom. Each recharges after use. A lit COUNTER can exploit a boss opening."],
 		["Level up", "Pick an upgrade each time you level up. Two matching abilities at rank 5 can fuse into one."],
 		["Four bosses", "Beat four worlds. Spend the Cores you earn on permanent upgrades in the Hangar."],
 	]
@@ -3648,7 +3648,11 @@ func _process(delta: float) -> void:
 			var previous_phase: int = sim.archive_phase
 			var previous_precise: bool = sim.archive_precise_counter_window()
 			var had_danger: bool = sim.beam_danger()
+			var fired: int = sim.beams_fired
 			sim.step()
+			if not had_danger and sim.beams_fired > fired and not sim.intro_run and not sim.secret_entered:
+				banner_text = "BEAM PASSED"
+				banner_clock = 1.2
 			accumulator -= Simulation.DT
 			if not had_danger and sim.beam_danger():
 				accumulator = 0.0

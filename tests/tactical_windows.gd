@@ -50,12 +50,13 @@ func counters() -> void:
 			s.cooldowns[id] = 0.0
 			if tactic == "cooldown":
 				s.cooldowns[id] = 3.0
-				check(not s.activate(id),"Cannot counter on cooldown")
+				check(not s.counter_ready(id) and not s.activate(id),"Cannot counter on cooldown")
 			if tactic in ["alternate","special"]:
-				check(s.activate(id),"Activate "+id)
+				check(s.counter_ready(id) and s.activate(id),"Activate "+id)
 			if tactic == "part":
 				if stage in [2,3]:
 					s._damage_enemy(s.enemies[1],9999999.0,"pulse")
+					check(not s.counter_open(),"Part consumes the window")
 				else:
 					s.aegis_left = 2.0
 			for i in range(110):
@@ -117,7 +118,8 @@ func run() -> void:
 			game._process(0.2)
 			game.world.queue_redraw()
 			await process_frame
-			await RenderingServer.frame_post_draw
+			if DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
 			check(game.sim.beam_danger() and game.sim.tick == 1 and game.mode == "playing","No charge eaten by backlog")
 			check(game._combat_speed() <= speed,"Never accelerate")
 			var frames := 0
@@ -140,8 +142,28 @@ func run() -> void:
 	game.game_speed = 0.5
 	check(game._combat_speed()==0.5,"Selected speed change")
 	game.game_speed = 3.0
+	# Offset impacts must not restore fast-forward between live threats.
+	var overlap := Sim.new()
+	check(overlap.restore(saved),"Restore overlapping beams")
+	overlap.charges[1].remaining = 2.15
+	overlap.charges[1].x = overlap.ship_position(overlap.time+2.15).x
+	game.sim = overlap
+	game.accumulator = 0
+	for i in range(110):
+		game._process(1.0/60)
+	check(overlap.beams_fired==1 and overlap.beam_danger() and game._combat_speed()==1,"Still threatened after first hit")
+	for i in range(21):
+		game._process(1.0/60)
+	check(overlap.beams_fired==2 and game._combat_speed()==3,"Second impact restores speed")
+	check(game.sim.restore(saved),"Restore for cancellation")
 	game.sim.charges.pop_front()
 	check(game._combat_speed()==3 and not game.sim.beam_danger(),"Safe flank restores speed")
+	check(not game.sim.counter_open(),"No counter prompt on safe pass")
+	game.previous_warning = false
+	for i in range(38):
+		game._process(1.0/60)
+	check(game.banner_text=="BEAM PASSED","Safe pass feedback")
+	check(game.sim.restore(saved),"Restore for scripted flight")
 	game.sim.charges[0].x = game.sim.ship_position(game.sim.time+game.sim.charges[0].remaining).x
 	game.sim.intro_run = true
 	game.sim.intro_scripted = true

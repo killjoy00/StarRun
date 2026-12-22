@@ -39,6 +39,13 @@ static func round_art(c: CanvasItem, shot: Dictionary, rank: int, clock: float, 
 		var exhaust := 12.0+level*7+(22*ramp*ramp if not pulse else 0.0)
 		c.draw_colored_polygon(PackedVector2Array([tail-n*4,tail-axis*(exhaust+wave*5),tail+n*4]),Color(tint,0.55))
 		c.draw_line(tail,tail-axis*exhaust*0.65,Color(Color.WHITE,0.72),1.8,true)
+		if not pulse:
+			# Accelerating exhaust rings keep the collision nose fixed.
+			for i in range(level):
+				var age := fposmod(clock*3+i/float(level),1.0)
+				var center := tail-axis*exhaust*age*age
+				var width := n*(3+age*4)
+				c.draw_line(center-width,center+width,Color(tint,1.0-age),2,true)
 	if pulse:
 		c.draw_line(tail,p,tint,3+level,true)
 		c.draw_line(tail+axis*4,p,Color.WHITE,2,true)

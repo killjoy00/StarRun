@@ -265,12 +265,12 @@ func _draw() -> void:
 	for effect in sim.effects:
 		if effect.kind == "beam":
 			_draw_effect(effect)
-	_draw_threats()
 	if not sim.archive_attack.is_empty():
 		_draw_archive_threat()
 	_draw_beam_cancel_feedback()
 	_draw_elite_break_feedback()
 	_draw_shield_feedback(ship)
+	_draw_threats()
 	for bullet in sim.bullets:
 		_draw_projectile(bullet)
 	if host.mode == "stage_clear":
@@ -342,7 +342,7 @@ func _draw_first_flight_launch(ship: Vector2) -> void:
 func _draw_boss_panel() -> void:
 	for enemy in sim.enemies:
 		var kind: String = str(enemy.kind)
-		if not kind.begins_with("boss") or kind == "boss_module":
+		if enemy.hp <= 0 or not kind.begins_with("boss") or kind == "boss_module":
 			continue
 		draw_rect(Rect2(40,11,460,86),Color(0.03,0.035,0.05,0.92))
 		_bar(Rect2(60,21,420,7),enemy.hp/enemy.max_hp,AMBER)
@@ -1063,9 +1063,10 @@ func _draw_beam_cancel_feedback() -> void:
 		draw_rect(Rect2(x - 33, 0, 66, 900), Color(CYAN, alpha * 0.09))
 		for y in range(65, 870, 100):
 			draw_line(Vector2(x - 25, y), Vector2(x + 25, y + 28), Color(CYAN, alpha * 0.65), 2.5, true)
+		var row := 654 if sim.charges.is_empty() else 530
 		var label_x: float = clampf(x - 75, 6, 373)
-		draw_rect(Rect2(label_x - 5, 654, 162, 34), Color(THREAT_INK, alpha * 0.92))
-		draw_string(ThemeDB.fallback_font, Vector2(label_x, 678), "BEAM CANCELED", HORIZONTAL_ALIGNMENT_LEFT, 156, 17, Color(CYAN, alpha))
+		draw_rect(Rect2(label_x - 5, row, 162, 34), Color(THREAT_INK, alpha * 0.92))
+		draw_string(ThemeDB.fallback_font, Vector2(label_x, row+24), "BEAM CANCELED", HORIZONTAL_ALIGNMENT_LEFT, 156, 17, Color(CYAN, alpha))
 		var source: Vector2 = feedback.p
 		if source.y >= 0.0 and source.y < 810.0:
 			var radius: float = 35.0 + (1.0 - alpha) * 32.0

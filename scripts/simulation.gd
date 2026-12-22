@@ -1853,7 +1853,7 @@ func boss_phase_label() -> String:
 		return "HEAVY FIRE" if intro_boss_enraged() else "LASER PREPARING"
 	if stage == 1:
 		if not charges.is_empty():
-			return "BEAM CHARGING - INTERRUPT"
+			return "BEAM CHARGING - INTERRUPT" if beam_danger() else "BEAM PASSING CLEAR"
 		if campaign_choreography_active():
 			var last_attack: String = str(_boss_core().get("campaign_attack_label", "MISSILES PREPARING"))
 			return "MISSILES PREPARING" if last_attack == "BEAM CHARGING - INTERRUPT" else last_attack
@@ -3487,7 +3487,18 @@ func counter_hint() -> String:
 	if not tactical_rules() or not boss_spawned:
 		return ""
 	if counter_open():
-		return ["OVERLOAD · BLOCK OR INTERRUPT", "ION SCREEN · ATTACK OR BREAK BAY", "HEAT · SUPPORT OR BREAK VENT", "GRAVITY · CONTROL OR DEFEND"][stage - 1]
+		var action := "BLOCK OR INTERRUPT"
+		if stage == 2:
+			action = "BREAK A BAY" if _alive_modules("launch_bay") else "INTERRUPT"
+		elif stage == 3:
+			action = "BREAK A VENT" if _alive_modules("vent") else "INTERRUPT"
+		elif stage == 4:
+			action = "DEFEND OR INTERRUPT"
+		for slot in active_slots:
+			if counter_ready(slot):
+				action = str(content.abilities[slot].name).to_upper()
+				break
+		return ["OVERLOAD","ION SCREEN","HEAT","GRAVITY"][stage-1] + " · " + action
 	if time < float(_boss_core().get("exposed_until", -1.0)):
 		return "COUNTERED · WEAK POINT +15%"
 	return ""
@@ -3509,19 +3520,37 @@ func _win_counter() -> void:
 		gravity_left = 0.0
 	_log("COUNTERED - weak point exposed")
 
+func _interrupt_cast(id: String) -> bool:
+	return id in ["emp","nova","nova_aegis","stasis_lock","ghost_signal","shieldstorm"] or (id == "jammer" and charges.any(func(c): return c.get("boss_window",false) and threatens(c) and c.remaining <= 1.5))
+
+func _break_cast(id: String) -> bool:
+	match stage:
+		2: return id in ["barrage","strike","overload","railstorm","missile_grid"]
+		3: return id in ["capacitor","mend","reboot","repair_matrix","reactor_surge"]
+		4: return id in ["chrono","deflector","barrier","reflective_wall","prism","prism_focus"]
+	return false
+
+func counter_ready(id: String) -> bool:
+	if not counter_open() or upgrades.get(id,0) <= 0 or cooldowns.get(id,1.0) > 0.0:
+		return false
+	if id == "aegis":
+		# Aegis pays on actual prevention. A late cast also earns its rebate.
+		return charges.any(func(c): return c.get("boss_window",false) and threatens(c) and c.remaining <= 0.7)
+	return _interrupt_cast(id) or _break_cast(id)
+
 func _counter_cast(id: String) -> void:
-	if not counter_open():
-		return
-	var interrupts := id in ["emp", "nova", "nova_aegis", "stasis_lock", "ghost_signal", "shieldstorm"] or (id == "jammer" and charges.any(func(c): return c.remaining <= 1.5))
-	var breaks := (stage == 2 and id in ["barrage","strike","overload","railstorm","missile_grid"]) or (stage == 3 and id in ["capacitor","mend","reboot","repair_matrix","reactor_surge"]) or (stage == 4 and id in ["chrono","deflector","barrier","reflective_wall","prism","prism_focus"])
-	if interrupts or breaks:
-		var stopped := charges.filter(func(c): return c.get("boss_window",false))
-		_win_counter()
-		for c in stopped:
-			if breaks:
-				charges.erase(c)
-				beams_cancelled += 1
-			effects.append({"kind":"beam-canceled","p":_boss_core().p,"source":c.source,"x":c.x,"life":0.85,"max_life":0.85,"born":tick})
+	if counter_open() and (_interrupt_cast(id) or _break_cast(id)):
+		_finish_window(_break_cast(id))
+
+func _finish_window(cancel: bool) -> void:
+	var stopped := charges.filter(func(c): return c.get("boss_window",false))
+	_win_counter()
+	for c in stopped:
+		# Nova, EMP and related interrupts consume charges in their own handlers.
+		if cancel:
+			charges.erase(c)
+			beams_cancelled += 1
+		effects.append({"kind":"beam-canceled","p":_boss_core().p,"source":c.source,"x":c.x,"life":0.85,"max_life":0.85,"born":tick})
 
 func _update_charges() -> void:
 	for charge in charges:
@@ -4521,7 +4550,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		hull = minf(max_hull, hull + passive_bonus("field_medic", 0.10, 0.25, 0.50))
 	if enemy.kind == "boss_module":
 		if str(enemy.get("role", "")) in ["launch_bay","vent"] and counter_open():
-			_counter_cast("strike" if stage == 2 else "mend")
+			_finish_window(true)
 		if campaign_choreography_active() and str(enemy.get("role", "")) == "vent":
 			var core := _boss_core()
 			if not core.is_empty():
