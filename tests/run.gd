@@ -2073,9 +2073,14 @@ func _test_loadouts() -> void:
 	check(fortress.shield == 19.75, "Bulwark inherent armor mitigates chaff")
 	var missile := Sim.new(222, {}, "wraith", "hunter")
 	check(missile.upgrades.pulse == 0 and missile.upgrades.seeker == 2, "Missile boat must start without Pulse")
+	missile.campaign_choreography_version = 3 # Preserve the single-tube save contract.
 	missile.enemies = [{"id":1, "kind":"drone", "p":Vector2(250,240), "hp":100.0, "max_hp":100.0, "speed":0.0, "fire":99.0, "xp":3, "phase":0.0}]
 	missile._update_weapons()
 	check(missile.shots.size() == 1 and missile.shots[0].weapon == "seeker" and missile.shots[0].damage > 30, "Missile-specialist pilot and hull bonuses must stack")
+	var updated := Sim.new(222, {}, "wraith", "hunter")
+	updated.enemies = missile.enemies.duplicate(true)
+	updated._update_weapons()
+	check(updated.shots.size() == 2 and updated.shots.all(func(s): return s.weapon == "seeker" and s.damage > 18.0) and updated.shots[0].damage * 2 > missile.shots[0].damage, "New Hunter Wraith splits an increased volley budget over two tubes")
 	var lightning := Sim.new(222, {}, "arcwing", "rookie")
 	check(lightning.upgrades.arc == 1 and lightning.upgrades.seeker == 0, "Arcwing must start with Arc Coil instead of missiles")
 	var support := Sim.new(222, {}, "haven", "tactician")

@@ -109,7 +109,7 @@ var draft_rng := RandomNumberGenerator.new()
 var draft_rng_ready := false
 var endless_enabled := false
 var endless_stage_spec: Dictionary = {}
-var campaign_choreography_version := 3 # v3 redistributes Normal W2/W3 wave health; earlier saves retain their rules.
+var campaign_choreography_version := 4 # v4 adds hull signatures and campaign counter windows.
 var encounter_index := 0
 var encounter_queue: Array = []
 var next_encounter_at := 50.0
@@ -2788,6 +2788,7 @@ func advance_stage() -> bool:
 		return true
 	if intermission_step != "ready" or route_choice not in ["repair", "overclock", "bounty"]:
 		return false
+	signature.clear()
 	stage += 1
 	if not campaign_choreography_active():
 		hijacked_ships.clear()
@@ -2993,6 +2994,8 @@ func _update_enemies() -> void:
 					pattern_shift = 62.0 if beams_fired % 2 == 0 else -62.0
 				var target_x: float = ship_position(time + lead).x + (beam * 2 - beam_count + 1) * 68.0 + pattern_shift
 				charges.append({"source": enemy.id, "x": clampf(target_x, 35.0, 505.0), "remaining": lead, "duration": lead, "damage": damage})
+				if tactical_rules() and kind in ["boss2","boss3"]:
+					charges[-1].boss_window = true
 			var beam_interval := 7.5 if stage == 1 else (6.0 if stage == 2 else (5.7 if stage == 3 else (4.4 if _alive_modules("pylon") == 0 else 5.8)))
 			# Early Citadel lancer beams were stacking before new builds could adapt.
 			# The boss retains its original heavy cadence and two-lane pylon phase.
@@ -3182,8 +3185,14 @@ func _campaign_boss_attack(core: Dictionary) -> void:
 			lanes.append(core)
 		var aim_x: float = ship_position(time + lead).x
 		for i in range(lanes.size()):
-			var shift: float = (float(i * 2 - lanes.size() + 1) * 68.0)
+			var shift: float = float(i * 2 - lanes.size() + 1) * 68.0
+			if tactical_rules():
+				# Aim the lead emitter at the actual path. Project the flank
+				# toward open space so edge clamping never stacks two hits.
+				shift = 0.0 if i == 0 else (118.0 if aim_x < 270.0 else -118.0)
 			charges.append({"source":int(lanes[i].id), "x":clampf(aim_x + shift, 35.0, 505.0), "remaining":lead, "duration":lead, "damage":damage})
+			if tactical_rules():
+				charges[-1].boss_window = true
 		heavy_ready_at = time + (7.5 if harvester else (4.4 if final else 5.8))
 		core.fire = maxf(interval, lead + 0.30)
 		core["campaign_attack_label"] = "BEAM CHARGING - INTERRUPT"
@@ -3452,6 +3461,68 @@ func _archive_feedback_surge(core: Dictionary, precise: bool) -> void:
 		effects.append({"kind":"arc","p":ship_position(),"to":core.p,"life":0.5,"max_life":0.5,"born":tick})
 		_log("COUNTER SURGE · %.1f%% integrity damage" % percent)
 
+# All windows use the same physics clock as impact. The view can slow the
+# clock, but cannot move, resolve or cancel a lane.
+func tactical_rules() -> bool:
+	return campaign_choreography_version >= 4 and campaign_choreography_active()
+
+func threatens(c: Dictionary) -> bool:
+	return float(c.remaining) > 0 and absf(ship_position(time + float(c.remaining)).x - float(c.x)) < 33.0
+
+func beam_danger() -> bool:
+	return not intro_run and not secret_entered and not charges.is_empty() and charges.any(threatens)
+
+func counter_open() -> bool:
+	if not boss_spawned or not tactical_rules() or not beam_danger():
+		return false
+	var core := _boss_core()
+	if core.is_empty():
+		return false
+	for c in charges:
+		if c.get("boss_window", false) and threatens(c):
+			return true
+	return false
+
+func counter_hint() -> String:
+	if not tactical_rules() or not boss_spawned:
+		return ""
+	if counter_open():
+		return ["OVERLOAD · BLOCK OR INTERRUPT", "ION SCREEN · ATTACK OR BREAK BAY", "HEAT · SUPPORT OR BREAK VENT", "GRAVITY · CONTROL OR DEFEND"][stage - 1]
+	if time < float(_boss_core().get("exposed_until", -1.0)):
+		return "COUNTERED · WEAK POINT +15%"
+	return ""
+
+func _win_counter() -> void:
+	var core := _boss_core()
+	if core.is_empty() or not tactical_rules() or not boss_spawned:
+		return
+	# A consumed window cannot pay twice, even with multiple emitters.
+	for c in charges:
+		c.erase("boss_window")
+	core.exposed_until = time + 3.0
+	if stage == 2:
+		shield_offline = 0.0
+	elif stage == 3:
+		heat_left = 0.0
+		core.vent_cooling_until = time + 2.5
+	elif stage == 4:
+		gravity_left = 0.0
+	_log("COUNTERED - weak point exposed")
+
+func _counter_cast(id: String) -> void:
+	if not counter_open():
+		return
+	var interrupts := id in ["emp", "nova", "nova_aegis", "stasis_lock", "ghost_signal", "shieldstorm"] or (id == "jammer" and charges.any(func(c): return c.remaining <= 1.5))
+	var breaks := (stage == 2 and id in ["barrage","strike","overload","railstorm","missile_grid"]) or (stage == 3 and id in ["capacitor","mend","reboot","repair_matrix","reactor_surge"]) or (stage == 4 and id in ["chrono","deflector","barrier","reflective_wall","prism","prism_focus"])
+	if interrupts or breaks:
+		var stopped := charges.filter(func(c): return c.get("boss_window",false))
+		_win_counter()
+		for c in stopped:
+			if breaks:
+				charges.erase(c)
+				beams_cancelled += 1
+			effects.append({"kind":"beam-canceled","p":_boss_core().p,"source":c.source,"x":c.x,"life":0.85,"max_life":0.85,"born":tick})
+
 func _update_charges() -> void:
 	for charge in charges:
 		charge.remaining -= DT
@@ -3459,6 +3530,8 @@ func _update_charges() -> void:
 			beams_fired += 1
 			effects.append({"kind": "beam", "p": Vector2(charge.x, 0), "life": 0.32, "max_life": 0.32, "born": tick})
 			if absf(ship_position().x - charge.x) < 33:
+				if aegis_left > 0.0 and charge.get("boss_window", false):
+					_win_counter()
 				if aegis_left > 0.0 and upgrades.aegis >= 5:
 					for enemy in enemies:
 						if enemy.id == charge.source:
@@ -3471,9 +3544,13 @@ func _update_charges() -> void:
 						break
 				var blocked: bool = intro_run and aegis_left > 0.0
 				_hit(charge.damage, "heavy", attacker)
+				if not intro_run and aegis_left > 0.0:
+					_log("BEAM BLOCKED")
 				if blocked:
 					intro_beam_blocked = true
 					intro_blocked_at = time
+			elif not intro_run:
+				_log("BEAM PASSED")
 	charges = charges.filter(func(c): return c.remaining > 0.0)
 
 ## Haven's permanent drones: 1, plus 1 for each drone ability it owns
@@ -3628,6 +3705,7 @@ func _update_support() -> void:
 		hive_timer -= DT * gun_rate()
 		if hive_timer <= 0.0:
 			hive_timer += HIVE_INTERVAL
+			_hive_screen(hive)
 			for i in range(hive):
 				var hp := hive_position(i)
 				var hive_target := _nearest(hp)
@@ -3674,6 +3752,89 @@ func gun_rate() -> float:
 		rate *= 0.90
 	return rate
 
+# Signature charge belongs to the flight. No cosmetic/profile input and
+# no extra RNG draws just to pick secondary targets.
+var signature := {}
+
+func _signature_cue(at: Vector2) -> void:
+	effects.append({"kind":"signature","p":at,"hull":ship_id,"born":tick,"life":0.58,"max_life":0.58})
+
+func _volley_boost() -> float:
+	if not tactical_rules():
+		return 1.0
+	if ship_id == "vanguard" and signature.get("armed",false):
+		signature.erase("armed")
+		_signature_cue(ship_position())
+		return 1.5 + 0.05 * upgrades.aegis
+	if ship_id == "kestrel" and overdrive_left > 0.0:
+		signature.streak = int(signature.get("streak",0)) + 1
+		if signature.streak >= 6:
+			signature.streak = 0
+			_signature_cue(ship_position())
+			return 1.6 + 0.04 * upgrades.overdrive
+	return 1.0
+
+func _reversal(reflected: int) -> void:
+	if reflected <= 0 or not tactical_rules() or ship_id != "lancer":
+		return
+	var origin := ship_position()
+	var target := _nearest(origin)
+	if target.is_empty():
+		return
+	var end: Vector2 = origin + (target.p-origin).normalized()*1200.0
+	effects.append({"kind":"lance","p":origin,"to":end,"life":0.55,"max_life":0.55,"born":tick})
+	_signature_cue(origin)
+	for e in enemies.duplicate():
+		if e.hp > 0 and e.p.distance_to(Geometry2D.get_closest_point_to_segment(e.p,origin,end)) < 32:
+			_damage_enemy(e,(22 + upgrades.lance * 7) * weapon_power() * (1.0 + mini(reflected,5)*0.1),"reversal")
+
+func _return_fire(amount: float) -> void:
+	if amount <= 0.0 or not tactical_rules() or ship_id != "bulwark":
+		return
+	var target := _nearest(ship_position())
+	if target.is_empty():
+		return
+	var power: float = minf(45.0 + upgrades.deflector * 5.0, amount * 2.0)
+	shots.append({"p":ship_position(),"v":(target.p-ship_position()).normalized()*650.0,"target":target.id,"weapon":"counter","homing":true,"damage":power})
+	_signature_cue(ship_position())
+
+func _hive_screen(count: int) -> void:
+	if not tactical_rules() or count < 2 or ship_id != "haven" or int(signature.get("screen",0)) > tick:
+		return
+	for b in bullets:
+		if _is_small_shot(b.kind) and b.p.distance_squared_to(ship_position()) < 145.0 * 145.0:
+			signature.screen = tick + 60 * (6 - count)
+			prevented += float(b.damage)
+			bullets.erase(b)
+			for i in range(count):
+				effects.append({"kind":"arc","p":hive_position(i),"to":b.p,"life":0.16,"max_life":0.16,"born":tick})
+			_signature_cue(b.p)
+			return
+
+func _locks(origin: Vector2, count: int) -> Array:
+	var result: Array = []
+	var ids: Array = []
+	for c in charges:
+		for e in enemies:
+			if e.id == c.source and e.hp > 0 and e.id not in ids:
+				ids.append(e.id)
+				result.append({"id":e.id,"p":e.p})
+	for b in bullets:
+		if result.size() >= count:
+			break
+		if b.kind in ["ordnance","mine","slag"] and float(b.get("hp",1)) > 0:
+			if not b.has("lock_id"):
+				signature.serial = int(signature.get("serial",0)) + 1
+				b.lock_id = -2 - signature.serial
+			result.append({"id":b.lock_id,"p":b.p})
+	while result.size() < count:
+		var e := _nearest(origin,ids)
+		if e.is_empty():
+			break
+		ids.append(e.id)
+		result.append({"id":e.id,"p":e.p})
+	return result
+
 func _update_weapons() -> void:
 	var rate := gun_rate()
 	pulse_timer -= DT * rate
@@ -3685,8 +3846,9 @@ func _update_weapons() -> void:
 	if upgrades.pulse > 0 and pulse_timer <= 0.0:
 		pulse_timer += 0.19
 		var barrels := 3 if rank_at("pulse", 10) else (2 if rank_at("pulse", 5) else 1)
+		var boost := _volley_boost()
 		for n in range(barrels):
-			shots.append({"p": origin + Vector2((n * 2 - barrels + 1) * 8, 0), "v": Vector2(0, -980).rotated(bank), "damage": (7.0 + (upgrades.pulse - 1) * 1.68) * weapon_power() * (1.0 + int(meta.get("pulse_tuning", 0)) * 0.05) * (1.25 if pilot_id == "ace" else 1.0) * (1.20 if rank_at("pulse", 10) else 1.0) * (1.20 if passive_link_active("smart_pulse") else 1.0), "weapon": "pulse", "target": -1, "pierce":(1 if _has_mutation("piercing_pulse") else 0), "last_enemy":-1})
+			shots.append({"p": origin + Vector2((n * 2 - barrels + 1) * 8, 0), "v": Vector2(0, -980).rotated(bank), "damage": boost * (7.0 + (upgrades.pulse - 1) * 1.68) * weapon_power() * (1.0 + int(meta.get("pulse_tuning", 0)) * 0.05) * (1.25 if pilot_id == "ace" else 1.0) * (1.20 if rank_at("pulse", 10) else 1.0) * (1.20 if passive_link_active("smart_pulse") else 1.0), "weapon": "pulse", "target": -1, "pierce":(1 if _has_mutation("piercing_pulse") else 0), "last_enemy":-1})
 	if upgrades.seeker > 0 and seeker_timer <= 0.0:
 		# Haven clears early waves with rapid support pods instead of a Pulse starter.
 		var seeker_interval: float = 0.62 if pilot_id == "hunter" else 0.70
@@ -3715,20 +3877,48 @@ func _update_weapons() -> void:
 				target_pos = chosen.p
 		if target_id != -1:
 			var volley: int = 3 if rank_at("seeker", 10) else (2 if rank_at("seeker", 5) else 1)
+			var split := tactical_rules() and ship_id == "wraith"
+			var multiplier: float = 1.35 if ship_id == "wraith" else _volley_boost()
+			var locks: Array = []
+			if split:
+				# Divide 1.55 volleys across one extra tube. Keep the existing
+				# fast reload (and Hunter advantage) rather than stacking both.
+				multiplier = 1.55 * volley / (volley + 1)
+				volley += 1
+				locks = _locks(origin,volley)
+				if locks.is_empty():
+					volley = 0
+				else:
+					_signature_cue(origin)
 			for n in range(volley):
-				shots.append({"p": origin + Vector2((n * 2 - volley + 1) * 7, 0), "v": (target_pos - origin).normalized().rotated((n * 2 - volley + 1) * 0.06) * 650.0, "damage": (14.0 + (upgrades.seeker - 1) * 4.2) * (1.0 + meta.ordnance_damage * 0.05) * weapon_power() * (1.35 if ship_id == "wraith" else 1.0) * (1.3 if pilot_id == "hunter" else 1.0) * (1.25 if passive_link_active("guided_payload") else 1.0), "weapon": "seeker", "target": target_id})
+				if split:
+					var lock: Dictionary = locks[n % locks.size()]
+					target_id = lock.id
+					target_pos = lock.p
+				shots.append({"p": origin + Vector2((n * 2 - volley + 1) * 7, 0), "v": (target_pos - origin).normalized().rotated((n * 2 - volley + 1) * 0.06) * 650.0, "damage": (14.0 + (upgrades.seeker - 1) * 4.2) * (1.0 + meta.ordnance_damage * 0.05) * weapon_power() * multiplier * (1.3 if pilot_id == "hunter" else 1.0) * (1.25 if passive_link_active("guided_payload") else 1.0), "weapon": "seeker", "target": target_id})
 	if upgrades.arc > 0 and arc_timer <= 0.0 and not enemies.is_empty():
 		arc_timer = 1.7
 		var visited: Array = []
 		var start := origin
-		for chain in range(2 + int(upgrades.arc) / 2 + (1 if rank_at("arc", 5) else 0) + (2 if rank_at("arc", 10) else 0) + (1 if passive_link_active("arc_feed") else 0) + (1 if evolution_id("arc") == "tempest" else 0)):
+		var last_live := {}
+		var jumps := 2 + int(upgrades.arc) / 2 + (1 if rank_at("arc", 5) else 0) + (2 if rank_at("arc", 10) else 0) + (1 if passive_link_active("arc_feed") else 0) + (1 if evolution_id("arc") == "tempest" else 0)
+		for chain in range(jumps):
 			var target := _nearest(start, visited)
 			if target.is_empty() or start.distance_to(target.p) > 640:
+				if ship_id == "arcwing" and tactical_rules() and not last_live.is_empty() and last_live.hp > 0:
+					# Fold spare jumps into one non-Arc hit. No recursive
+					# chain, mutation, additional crit roll or engine trigger.
+					var repeat_power := minf(0.70, (jumps - chain) * 0.24)
+					effects.append({"kind":"arc","p":origin,"to":last_live.p,"life":0.32,"max_life":0.32,"born":tick})
+					_signature_cue(last_live.p)
+					_damage_enemy(last_live, repeat_power * (10 + upgrades.arc * 3) * weapon_power() * 1.3, "return_arc")
 				break
 			visited.append(target.id)
 			effects.append({"kind":"arc", "p":start, "to":target.p, "life":0.22, "max_life":0.22, "born":tick})
 			start = target.p
 			_damage_enemy(target, (10 + upgrades.arc * 3) * weapon_power() * (1.0 + int(meta.get("arc_tuning", 0)) * 0.05) * (1.3 if ship_id == "arcwing" else 1.0) * (1.25 if rank_at("arc", 10) else 1.0), "arc")
+			if target.hp > 0:
+				last_live = target
 			if _has_mutation("grounding_arc") and target.hp > 0.0:
 				target.fire = maxf(float(target.fire), 1.8)
 				var canceled: int = charges.size()
@@ -3965,6 +4155,15 @@ func _update_shots() -> void:
 			for enemy in enemies:
 				if enemy.id == shot.target:
 					shot.v = shot.v.lerp((enemy.p - shot.p).normalized() * 650, DT * 8.0)
+		if shot.weapon == "seeker" and shot.target < -2:
+			var found := false
+			for b in bullets:
+				if b.get("lock_id",0) == shot.target and float(b.get("hp",1)) > 0:
+					shot.v = shot.v.lerp((b.p - shot.p).normalized() * 650, DT * 8.0)
+					found = true
+					break
+			if not found:
+				shot.target = int(_nearest(shot.p).get("id",-1))
 		if shot.weapon == "seeker" and shot.target == -2:
 			for bullet in bullets:
 				if bullet.kind in ["ordnance", "mine", "slag"]:
@@ -4164,6 +4363,8 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 			_log("RIVAL SHIELD - break the rhythm")
 		if float(enemy.get("rival_shield_left", 0.0)) > 0.0:
 			amount *= 0.5
+	if boss_spawned and tactical_rules() and str(enemy.kind).begins_with("boss") and time < float(_boss_core().get("exposed_until",-1.0)):
+		amount *= 1.15
 	if enemy.kind == "shieldguard":
 		amount *= 0.72
 	if enemy.kind == "boss_module":
@@ -4302,6 +4503,8 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 	if not bool(enemy.get("no_reward", false)):
 		hull = minf(max_hull, hull + passive_bonus("field_medic", 0.10, 0.25, 0.50))
 	if enemy.kind == "boss_module":
+		if str(enemy.get("role", "")) in ["launch_bay","vent"] and counter_open():
+			_counter_cast("strike" if stage == 2 else "mend")
 		if campaign_choreography_active() and str(enemy.get("role", "")) == "vent":
 			var core := _boss_core()
 			if not core.is_empty():
@@ -4397,6 +4600,10 @@ func _hit(amount: float, kind: String, source: String) -> void:
 		return
 	amount *= stage_damage_scale() * enemy_damage_multiplier()
 	if aegis_left > 0:
+		if ship_id == "vanguard" and tactical_rules() and tick <= int(signature.get("guard",-1)) and amount > 0:
+			signature.erase("guard")
+			signature.armed = true
+			_signature_cue(ship_position())
 		prevented += amount
 		effects.append({"kind": "shield-hit", "p": ship_position(), "life": 0.16, "max_life": 0.16, "born": tick})
 		return
@@ -4526,6 +4733,11 @@ func activate(ability: String) -> bool:
 		_receive_signal()
 	if secret_entered and not archive_attack.is_empty():
 		_counter_archive_attack()
+	if tactical_rules() and ship_id == "vanguard" and ability in ["aegis","nova_aegis"]:
+		signature.guard = tick + 48
+	if tactical_rules() and ship_id == "kestrel" and ability in ["overdrive","railstorm"]:
+		signature.streak = 0
+	_counter_cast(ability)
 	var effect_strength: float = ability_power() * _active_rank_scale(ability)
 	cooldowns[ability] = float(content.abilities[ability].cooldown) * maxf(0.4, 1.0 - upgrades.coolant * 0.08 - meta.ability_cooldown * hangar_rank_bonus("ability_cooldown") - (0.15 if pilot_id == "tactician" else 0.0)) * cooldown_multiplier() * _active_rank_cooldown(ability)
 	if ability in DRONE_ABILITIES and synergy_active("swarm"):
@@ -4653,14 +4865,17 @@ func activate(ability: String) -> bool:
 	elif ability == "deflector":
 		var remaining: Array = []
 		var absorbed := 0
+		var defended := 0.0
 		for bullet in bullets:
 			if _is_small_shot(str(bullet.kind)) and bullet.p.distance_squared_to(ship_position()) < 300.0 * 300.0:
 				absorbed += 1
+				defended += float(bullet.damage)
 			else:
 				remaining.append(bullet)
 		bullets = remaining
 		shield = minf(max_shield, shield + absorbed * (2.0 + upgrades.deflector * 0.5))
 		prevented += absorbed * 1.5
+		_return_fire(defended)
 	elif ability == "strike":
 		var target: Dictionary = {}
 		for enemy in enemies:
@@ -4686,6 +4901,7 @@ func activate(ability: String) -> bool:
 				remaining.append(bullet)
 		bullets = remaining
 		prevented += reflected * 1.5
+		_reversal(reflected)
 	elif ability == "barrier":
 		barrier_left = (6.0 + upgrades.barrier * 0.75) * effect_strength
 	elif ability == "capacitor":
@@ -4846,10 +5062,16 @@ func _activate_fusion(id: String, strength: float) -> void:
 				kept.append(bullet)
 			bullets = kept
 			prevented += turned * 2.0
+			_reversal(turned)
 		"reflective_wall":
 			barrier_left = maxf(barrier_left, 10.0 * strength)
 			# Same small-shot family the Barrier itself blocks, including the
 			# World 3-4 heat, gravity and void rounds.
+			var defended := 0.0
+			for b in bullets:
+				if _is_small_shot(str(b.kind)):
+					defended += float(b.get("damage",0))
+			_return_fire(defended)
 			var absorbed := bullets.filter(func(b): return _is_small_shot(str(b.kind))).size()
 			bullets = bullets.filter(func(b): return not _is_small_shot(str(b.kind)))
 			shield = minf(max_shield, shield + absorbed * 3.5 * strength)
@@ -5311,6 +5533,8 @@ func snapshot() -> Dictionary:
 		state[key] = get(key)
 	for key in ["expedition_rules", "destination_rules_version", "smuggler_draft_pending", "smuggler_draft_open", "destination_choice", "route_offers", "mutation_offers", "mutation_lab_seen", "stage_casts", "escort_left", "escort_timer", "escort_count", "escort_damage", "ion_mines", "guard_left", "guard_timer", "guard_count", "aftercast_left", "overdrive_left", "chrono_left", "emp_left", "barrier_left", "focus_left", "decoy_left", "jammer_left", "salvage_left", "corrosion_left", "heat_left", "gravity_left", "last_boss_position", "bonus_cores", "choice_cores", "mend_left", "mend_rate", "emergency_used", "second_wind_used", "salvage_window_cores", "arc_timer", "lance_timer", "rerolls_left", "pilot_rerolls_left", "banishes_left", "skips_left", "banished"]:
 		state[key] = get(key)
+	if campaign_choreography_version >= 4 and not signature.is_empty():
+		state.signature = signature
 	# Pre-choreography flights are intentionally version 0. Keep their exact
 	# checkpoint representation, including the frozen Archive qualification
 	# gates, rather than serializing unsupported feature defaults into them.
@@ -5341,6 +5565,8 @@ func restore(state: Dictionary) -> bool:
 				set(key, state[key].duplicate(true))
 			else:
 				set(key, state[key])
+	if not state.has("signature"):
+		signature.clear()
 	if not state.has("campaign_choreography_version"):
 		campaign_choreography_version = 0
 	if not state.has("hijacked_ships"):

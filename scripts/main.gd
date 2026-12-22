@@ -3616,8 +3616,11 @@ func _process(delta: float) -> void:
 			var previous_attack: String = sim.archive_attack
 			var previous_phase: int = sim.archive_phase
 			var previous_precise: bool = sim.archive_precise_counter_window()
+			var had_danger: bool = sim.beam_danger()
 			sim.step()
 			accumulator -= Simulation.DT
+			if not had_danger and sim.beam_danger():
+				accumulator = 0.0
 			if previous_signal != sim.signal_status:
 				_archive_signal_feedback()
 			if sim.archive_boss_reworked() and sim.boss_spawned and previous_phase != sim.archive_phase:
@@ -3662,19 +3665,19 @@ func _process(delta: float) -> void:
 				_show_stage_clear()
 			elif not sim.cards.is_empty():
 				_show_cards()
-			elif not sim.intro_run and sim.stage == 1 and not bool(profile.get("beam_tutorial_seen", false)) and "aegis" in sim.active_slots and not sim.charges.is_empty():
+			elif not sim.intro_run and sim.stage == 1 and not bool(profile.get("beam_tutorial_seen", false)) and "aegis" in sim.active_slots and sim.beam_danger():
 				_show_beam_tutorial()
 		var sector_now := _sector_name(sim.time)
 		if not sim.intro_run and sector_now != last_sector:
 			last_sector = sector_now
 			banner_text = sector_now + "  /  NEW SECTOR"
 			banner_clock = 3.5
-		var warning: bool = not sim.charges.is_empty()
+		var warning: bool = sim.beam_danger()
 		if warning and not previous_warning:
 			if mode != "intro_aegis":
 				sound.play("warning")
 			if sim.boss_spawned and not sim.intro_run:
-				banner_text = "BOSS BEAM · %s · USE A DEFENSE" % sim.boss_attack_pattern.to_upper()
+				banner_text = "BEAM ON COURSE"
 				banner_clock = 2.8
 		previous_warning = warning
 		for key in previous_ready:
@@ -3769,7 +3772,7 @@ func _update_hud() -> void:
 	CombatHud.refresh(self)
 	_update_archive_hud()
 	speed_button.text = _speed_label()
-	speed_button.tooltip_text = "Fast-forward paused for the counter window" if mode == "playing" and _archive_counter_warning() and game_speed > 1.0 else "Change flight speed"
+	speed_button.tooltip_text = "Fast-forward paused for the counter window" if mode == "playing" and _combat_speed() < game_speed else "Change flight speed"
 
 func _archive_signal_feedback() -> void:
 	if sim.signal_status == "offer":
@@ -4127,7 +4130,7 @@ func _archive_counter_warning() -> bool:
 	return sim != null and sim.archive_boss_reworked() and sim.archive_challenge_version >= 4 and sim.boss_spawned and not sim.archive_attack.is_empty()
 
 func _combat_speed() -> float:
-	return minf(game_speed,1.0) if _archive_counter_warning() else game_speed
+	return minf(game_speed,1.0) if _archive_counter_warning() or (sim != null and sim.beam_danger()) else game_speed
 
 func _speed_label() -> String:
 	var effective := _combat_speed() if mode == "playing" else game_speed
