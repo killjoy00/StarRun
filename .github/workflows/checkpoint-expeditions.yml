@@ -1,8 +1,5 @@
 name: Full destination and Archive checkpoint research
 on:
-  push:
-    branches: [claude/elegant-allen-ml1shu]
-    paths: [.github/workflows/checkpoint-expeditions.yml]
   workflow_dispatch:
     inputs:
       suite:
@@ -18,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   routes:
-    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'routes'
+    if: inputs.suite == 'all' || inputs.suite == 'routes'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -54,7 +51,7 @@ jobs:
           path: logs/
           retention-days: 30
   archive:
-    if: github.event_name == 'push' || inputs.suite == 'all' || inputs.suite == 'archive'
+    if: inputs.suite == 'all' || inputs.suite == 'archive'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
