@@ -1,4 +1,5 @@
 extends Control
+const Liveries = preload("res://scripts/liveries.gd")
 ## A drawn ship-service bay, sharing the actual ship art with flight.
 const SHIPS = {
 	"vanguard": preload("res://assets/art/vanguard.png"),
@@ -10,6 +11,7 @@ const SHIPS = {
 	"lancer": preload("res://assets/art/lancer.webp")
 }
 const Catalog = preload("res://scripts/catalog.gd")
+var signature_preview := false
 var ship_id := "vanguard"
 var clock := 0.0
 ## "bay" is the service dock; "flight" is the title-screen hero with streaking stars.
@@ -86,4 +88,11 @@ func _draw_flight(w: float, h: float) -> void:
 
 func _draw_ship(center: Vector2, radius: float) -> void:
 	var ship_size := Vector2.ONE * radius * 1.8
-	draw_texture_rect(SHIPS.get(ship_id, SHIPS.vanguard), Rect2(center - ship_size * 0.5, ship_size), false)
+	var trail := Liveries.color(ship_id,"trail",signature_preview,Color.TRANSPARENT)
+	if trail.a > 0:
+		for side in [-1,1]:
+			var nozzle := center + Vector2(side*radius*0.22,radius*0.38)
+			draw_line(nozzle,nozzle+Vector2(side*radius*0.12,radius*0.72),trail,4,true)
+	if signature_preview and Liveries.ITEMS.has(ship_id) and Liveries.ITEMS[ship_id][2] == "victory":
+		Liveries.flourish(self,ship_id,center,radius*1.05)
+	draw_texture_rect(SHIPS.get(ship_id, SHIPS.vanguard), Rect2(center - ship_size * 0.5, ship_size), false,Liveries.color(ship_id,"paint",signature_preview))

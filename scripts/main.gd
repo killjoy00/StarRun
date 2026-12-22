@@ -1,4 +1,5 @@
 extends Node2D
+const Liveries = preload("res://scripts/liveries.gd")
 const Simulation = preload("res://scripts/simulation.gd")
 const FirstFlight = preload("res://scripts/first_flight.gd")
 const Services = preload("res://scripts/platform_services.gd")
@@ -117,6 +118,7 @@ var result_daily_best := -1
 var result_new_best := false
 var result_rival_news: Dictionary = {}
 var result_unlocked: Array = []
+var result_livery := ""
 var rival_stinger_clock := 0.0
 var boss_intro_clock := 0.0
 var boss_intro_stage := 0 # The world whose boss intro has played; not replayed on resume.
@@ -1168,6 +1170,7 @@ func _show_menu() -> void:
 	hero.labels = false
 	var saved := _saved_flight()
 	hero.ship_id = str(saved.get("ship_id",profile.ship))
+	hero.signature_preview = Liveries.equipped(profile,hero.ship_id)
 	ship_slot.add_child(hero)
 	hero.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -1374,6 +1377,9 @@ func _show_codex() -> void:
 	_page_header(view.top, "FOUND IN FLIGHT", "Codex", _show_menu)
 	Kit.label(view.top, "%d of %d found" % [Codex.found_count(profile), Codex.total()], 15, Kit.MUTED, true)
 	_tabs(view.top, Codex.TABS, codex_tab, _codex_tab)
+	if codex_tab == "Team-ups":
+		for ship in Catalog.SHIPS:
+			_info_card(view.body,ship.name,ship.description,Kit.CYAN)
 	var found: Dictionary = profile.codex
 	var entries: Array = Codex.entries(codex_tab)
 	Kit.label(view.body, "%d of %d %s" % [Codex.found_count(profile, codex_tab), entries.size(), codex_tab.to_lower()], 15, Kit.MUTED, true)
@@ -1917,9 +1923,25 @@ func _show_loadout() -> void:
 	mode = "loadout"
 	var view := _page(1.0, true, 560.0, 24.0)
 	_page_header(view.top, "Next run", "Loadout", _loadout_back, true)
-	_tabs(view.top, ["Ships", "Pilots", "Artifacts"], loadout_tab, _loadout_tab)
+	_tabs(view.top, ["Ships", "Pilots", "Artifacts", "Style"], loadout_tab, _loadout_tab)
 	var body: VBoxContainer = view.body
-	if loadout_tab == "Artifacts":
+	if loadout_tab == "Style":
+		Kit.label(body,"Clear World 1 in a regular run with each ship to earn its style. Styles change appearance only.",16,Kit.MUTED,true)
+		for entry in Catalog.SHIPS:
+			var id: String = entry.id
+			var item: Array = Liveries.ITEMS[id]
+			var earned: bool = profile.livery_awards.has(item[0])
+			var selected := Liveries.equipped(profile,id)
+			var preview := HangarBay.new()
+			preview.ship_id = id
+			preview.labels = false
+			preview.signature_preview = true
+			preview.custom_minimum_size.y = 104
+			body.add_child(preview)
+			Kit.label(body,"%s · %s %s" % [id.capitalize(),item[1],item[2]],16,Kit.TEXT,true)
+			var action := _ui_button(body,("Equipped · Remove" if selected else "Equip") if earned else "Locked · Clear World 1",_style_toggle.bind(id),"secondary",48)
+			action.disabled = not earned
+	elif loadout_tab == "Artifacts":
 		Kit.label(body, "Optional rules for normal runs. The Daily always uses Standard.", 16, Kit.MUTED, true)
 		for entry in Catalog.ARTIFACTS:
 			_artifact_card(body, entry)
@@ -1964,6 +1986,7 @@ func _loadout_card(parent: Node, entry: Dictionary, ships: bool) -> void:
 	if ships:
 		var thumb := HangarBay.new()
 		thumb.ship_id = id
+		thumb.signature_preview = Liveries.equipped(profile,id)
 		thumb.labels = false
 		thumb.custom_minimum_size = Vector2(72, 72)
 		thumb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -3110,6 +3133,8 @@ func _show_results() -> void:
 		_rival_identity(body, sim.rival_record, "RIVAL BEATEN  ·  Trophy added.")
 	if not result_rival_news.is_empty() or sim.rival_outcome == "retired":
 		_ui_button(body, "Rivals", _show_rival_journal, "secondary", 48)
+	if not result_livery.is_empty():
+		_info_card(body,"Style earned",result_livery + " · Equip in Loadout → Style",Kit.CYAN)
 	if not result_unlocked.is_empty():
 		var unlocked_names := PackedStringArray()
 		for id in result_unlocked:
@@ -3957,6 +3982,7 @@ func _finish() -> void:
 	result_daily_best = int(settlement.best_score)
 	result_new_best = bool(settlement.new_best)
 	result_rival_news = settlement.get("rival_news", {})
+	result_livery = str(settlement.get("livery",""))
 	result_unlocked = settlement.get("unlocked", [])
 	if _save_profile():
 		services.delete_run()
@@ -4158,8 +4184,15 @@ func _build_to_menu() -> void:
 	_show_menu()
 
 
+func _style_toggle(id: String) -> void:
+	if Liveries.toggle(profile,id):
+		if not _save_profile():
+			Liveries.toggle(profile,id)
+			_queue_toast("Style could not be saved","Try again.")
+		_show_loadout()
+
 func _loadout_tab(value: String) -> void:
-	if value not in ["Ships", "Pilots", "Artifacts"]:
+	if value not in ["Ships", "Pilots", "Artifacts", "Style"]:
 		return
 	# Switching to a shorter tab must begin at its first option, not inherit
 	# the scroll offset of an earlier long Ships or Pilots catalog.

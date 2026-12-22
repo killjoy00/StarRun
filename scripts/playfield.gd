@@ -1,4 +1,5 @@
 extends Node2D
+const Liveries = preload("res://scripts/liveries.gd")
 ## Material ship art, parallax debris, banking and layered combat VFX.
 const FirstFlight = preload("res://scripts/first_flight.gd")
 const HiddenSector = preload("res://scripts/hidden_sector.gd")
@@ -465,6 +466,8 @@ func _draw_stage_backdrop() -> void:
 
 func _draw_boss_ceremony(elapsed: float) -> void:
 	var origin: Vector2 = sim.last_boss_position
+	if Liveries.equipped(profile,sim.ship_id) and Liveries.ITEMS[sim.ship_id][2] == "victory":
+		Liveries.flourish(self,sim.ship_id,origin,96 if profile.reduced else 65+minf(1,elapsed)*88)
 	var progress := clampf(elapsed / 2.2, 0, 1)
 	var warm := Color("ffbb55") if sim.stage in [1, 3] else Color("89dfff") if sim.stage == 2 else Color("d5a1ff")
 	if not profile.reduced:
@@ -582,6 +585,8 @@ func _draw_environment(sector: int, drift: Vector2) -> void:
 
 func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 	var bank := clampf(velocity.x * 0.004, -0.32, 0.32)
+	var styled := Liveries.equipped(profile,sim.ship_id)
+	var trail := Liveries.color(sim.ship_id,"trail",styled,Color("3dc0ff"))
 	var thrust := 30.0 + minf(velocity.length(), 120) * 0.20
 	if not profile.reduced and detail > 0:
 		for side in [-1, 1]:
@@ -589,17 +594,17 @@ func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 				var age := i * 0.035
 				var past: Vector2 = sim.ship_position(maxf(0, sim.time - age))
 				var p := past + Vector2(side * 10, 26 + age * 290)
-				draw_circle(p, maxf(1, 5 - i * 0.3), Color(0.35, 0.85, 1.0, (13 - i) * 0.012))
+				draw_circle(p, maxf(1, 5 - i * 0.3), Color(trail,(13 - i)*0.018))
 	draw_set_transform(ship, bank)
 	for side in [-1, 1]:
 		var nozzle := Vector2(side * 10, 26)
 		var flicker := 1.0 + sin(visual_time * 59 + side) * 0.13
 		_glow(nozzle + Vector2(0, thrust * 0.2), 11, Color(0.2, 0.7, 1.0, 0.18))
 		var flame := PackedVector2Array([nozzle + Vector2(-5, 0), nozzle + Vector2(0, thrust * flicker), nozzle + Vector2(5, 0)])
-		draw_colored_polygon(flame, Color(0.24, 0.75, 1.0, 0.65))
+		draw_colored_polygon(flame, Color(trail,0.78))
 		draw_line(nozzle, nozzle + Vector2(0, thrust * 0.55 * flicker), Color("e5fcff"), 3, true)
 	# Each unlocked chassis now uses its own silhouette and detailed sprite.
-	draw_texture_rect(SHIPS.get(sim.ship_id, SHIPS.vanguard), Rect2(-46, -51, 92, 92), false)
+	draw_texture_rect(SHIPS.get(sim.ship_id, SHIPS.vanguard), Rect2(-46, -51, 92, 92), false,Liveries.color(sim.ship_id,"paint",styled))
 	if sim.pulse_timer > 0.15:
 		_glow(Vector2(0, -35), 6, Color(0.6, 1, 0.9, 0.8))
 	draw_set_transform(Vector2.ZERO)
