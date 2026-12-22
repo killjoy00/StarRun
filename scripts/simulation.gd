@@ -3544,9 +3544,10 @@ func _update_charges() -> void:
 						attacker = "rival" if bool(charging_enemy.get("rival", false)) else str(charging_enemy.kind)
 						break
 				var blocked: bool = intro_run and aegis_left > 0.0
+				var guarded := aegis_left > 0.0
 				_hit(charge.damage, "heavy", attacker)
-				if not intro_run and aegis_left > 0.0:
-					_log("BEAM BLOCKED")
+				if not intro_run:
+					_log("BEAM BLOCKED" if guarded else "BEAM HIT")
 				if blocked:
 					intro_beam_blocked = true
 					intro_blocked_at = time

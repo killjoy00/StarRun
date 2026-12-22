@@ -1501,17 +1501,19 @@ func _show_boss_intro(announce: bool = true) -> void:
 	var stripes: Array = []
 	for i in range(2):
 		var band := Label.new()
-		band.text = "WARNING   ·   ".repeat(12)
+		band.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		band.add_theme_font_override("font", Kit.font(2, 0.25))
 		band.add_theme_font_size_override("font_size", 15)
 		band.add_theme_color_override("font_color", Color("1a0a06"))
 		var plate := StyleBoxFlat.new()
 		plate.bg_color = Kit.DANGER
 		band.add_theme_stylebox_override("normal", plate)
-		band.clip_text = true
+		var unit := "WARNING   ·   "
+		var span := band.get_theme_font("font").get_string_size(unit,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
+		band.text = unit.repeat(maxi(1,floori(screen.x/span))).trim_suffix("   ·   ")
 		band.size = Vector2(screen.x, 28)
 		band.position = Vector2(0.0, center_y + (-104.0 if i == 0 else 96.0))
-		# Grows in from opposite edges; it never extends past the screen.
+		# Whole words only, even during the fade.
 		band.pivot_offset = Vector2(0.0 if i == 0 else screen.x, 14.0)
 		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		overlay.add_child(band)
@@ -1528,7 +1530,11 @@ func _show_boss_intro(announce: bool = true) -> void:
 	var name_label := Kit.label(stack, sim.boss_name(), 42, Color.WHITE)
 	name_label.add_theme_font_override("font", Kit.font(0, 0.8))
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.size.x = screen.x-32
+	CombatHud.fit_label(name_label,42,21)
 	var arrival_line := str(BOSS_TAGLINES.get(sim.boss_name(), "Big, angry and in your way."))
+	if sim.tactical_rules():
+		arrival_line = ["Block the overload or interrupt it to expose the core.", "Break a bay or attack during the ion screen.", "Use support or break a vent to shed heat.", "Use control or defense during gravity lock."][sim.stage-1]
 	if sim.intro_run:
 		arrival_line = "Main gun charging." if sim.intro_scripted else "Watch for the beam."
 	var tagline := Kit.label(stack, arrival_line, 16, Color("ffd9b0"), true)
@@ -1539,8 +1545,8 @@ func _show_boss_intro(announce: bool = true) -> void:
 		var tween := create_tween().set_parallel(true)
 		tween.tween_property(shade, "color:a", 0.62, 0.25)
 		for band in stripes:
-			band.scale.x = 0.0
-			tween.tween_property(band, "scale:x", 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			band.modulate.a = 0.0
+			tween.tween_property(band, "modulate:a", 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		stack.modulate.a = 0.0
 		stack.position.y -= 40.0
 		tween.tween_property(stack, "modulate:a", 1.0, 0.35).set_delay(0.25)
@@ -3704,6 +3710,13 @@ func _process(delta: float) -> void:
 			if sim.boss_spawned and not sim.intro_run:
 				banner_text = "BEAM ON COURSE"
 				banner_clock = 2.8
+		if previous_warning and not warning and not sim.intro_run:
+			banner_clock = 1.2
+			banner_text = "BEAM INTERRUPTED"
+			for event in sim.events.slice(-6):
+				if sim.time-float(event.time) < 0.22 and event.message in ["BEAM HIT","BEAM BLOCKED","BEAM PASSED"]:
+					if event.message != "BEAM PASSED" or banner_text == "BEAM INTERRUPTED":
+						banner_text = event.message
 		previous_warning = warning
 		for key in previous_ready:
 			var ready: bool = sim.cooldowns[key] <= 0 and sim.upgrades[key] > 0

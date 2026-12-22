@@ -680,6 +680,8 @@ func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 			draw_line(bot, ship, Color(0.5, 1.0, 0.75, 0.25), 1, true)
 
 func _draw_enemy(enemy: Dictionary) -> void:
+	if enemy.hp <= 0.0:
+		return
 	var p: Vector2 = enemy.p
 	var kind: String = enemy.kind
 	if not profile.reduced and detail > 0 and not kind.begins_with("boss") and kind not in ["boss_module", "boulder", "station"] and not HiddenSector.ENEMIES.has(kind):

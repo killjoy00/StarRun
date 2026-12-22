@@ -71,6 +71,75 @@ func controls() -> void:
 		var extent: Vector2 = label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size"))
 		check(rect.position.x >= -0.5 and rect.end.x <= view.size.x+0.5 and extent.x <= rect.size.x+1 and extent.y <= rect.size.y+1,"Label "+label.text+" "+str(rect))
 
+func check_page(page: String) -> void:
+	await process_frame
+	await process_frame
+	var targets := []
+	var viewport_bounds := Rect2(Vector2.ZERO,view.size)
+	for node in game.overlay.find_children("*","Control",true,false):
+		if not node.is_visible_in_tree() or not (node is Button or node is Label):
+			continue
+		var rect: Rect2 = node.get_global_rect()
+		var parent: Node = node.get_parent()
+		var scroll: ScrollContainer
+		while parent != null and parent != game.overlay:
+			if parent is ScrollContainer:
+				scroll = parent
+				break
+			parent = parent.get_parent()
+		var shown := rect
+		if scroll != null:
+			shown = rect.intersection(scroll.get_global_rect())
+		if node is Button and not node.disabled:
+			check(rect.size.x>=44 and rect.size.y>=44,page+" small "+node.text+" "+str(rect))
+			check(rect.position.x>=-1 and rect.end.x<=view.size.x+1,page+" horizontal "+node.text)
+			if scroll != null:
+				var limit: float = scroll.get_v_scroll_bar().max_value-scroll.get_v_scroll_bar().page
+				check(scroll.size.y>=44 and rect.position.y-limit < scroll.get_global_rect().end.y,page+" unreachable "+node.text)
+			else:
+				check(rect.position.y>=game.margin.top-1 and rect.end.y<=view.size.y-game.margin.bottom+1,page+" vertical "+node.text+" "+str(rect))
+			if shown.has_area():
+				for other in targets:
+					check(not other.intersects(shown),page+" overlap "+node.text)
+				targets.append(shown)
+		if not shown.has_area():
+			continue
+		check(viewport_bounds.grow(1).encloses(shown),page+" offscreen "+node.text+" "+str(shown))
+		if node is Label and not node.text.is_empty() and node.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			var extent: Vector2 = node.get_theme_font("font").get_string_size(node.text,HORIZONTAL_ALIGNMENT_LEFT,-1,node.get_theme_font_size("font_size"))
+			check(extent.x<=rect.size.x+1,page+" clipped "+node.text+" "+str(extent.x)+" vs "+str(rect.size.x))
+		if node is Button and not node.text.is_empty():
+			var extent: Vector2 = node.get_theme_font("font").get_string_size(node.text,HORIZONTAL_ALIGNMENT_LEFT,-1,node.get_theme_font_size("font_size"))
+			check(extent.x<=rect.size.x+1,page+" button label "+node.text)
+	check(not targets.is_empty() or page=="boss",page+" no action")
+
+func pages() -> void:
+	game._show_pause()
+	await check_page("pause")
+	game._toggle_pause()
+	game._show_beam_tutorial()
+	await check_page("tutorial")
+	game._clear_overlay()
+	game.mode = "playing"
+	game._show_signal()
+	await check_page("signal")
+	game.sim.stage = 2
+	game.sim.merchant_state = "signal"
+	game._show_merchant_signal()
+	await check_page("merchant")
+	game.sim.merchant_state = ""
+	game.sim.signal_status = ""
+	game.sim._spawn_boss()
+	game._show_boss_intro()
+	await check_page("boss")
+	game._show_menu()
+	await check_page("menu")
+	game._loadout_tab("Style")
+	await check_page("styles")
+	game._clear_overlay()
+	game.mode = "playing"
+	game.flight_started = true
+
 func run() -> void:
 	view.size = Vector2i(390,844)
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -97,7 +166,7 @@ func run() -> void:
 	for spec in Catalog.SHIPS:
 		game.sim = Sim.new(450,{},spec.id)
 		game._process(0.0)
-		await render(spec.id)
+		if DisplayServer.get_name()!="headless": await render(spec.id)
 	for stage in range(1,6):
 		game.sim = Sim.new(450)
 		game.sim.stage = stage
@@ -105,8 +174,9 @@ func run() -> void:
 		game.sim._add_enemy("sniper",Vector2(260,280))
 		game.sim.charges = [{"remaining":1.8,"duration":1.8,"source":game.sim.enemies[0].id,"x":game.sim.ship_position(1.8).x}]
 		game._process(0.0)
-		await render("world-%d" % stage)
+		if DisplayServer.get_name()!="headless": await render("world-%d" % stage)
 	if not baseline:
+		view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		for dimensions in [Vector2i(320,568),Vector2i(375,667),Vector2i(390,844),Vector2i(430,932),Vector2i(768,1024),Vector2i(1024,1366)]:
 			view.size = dimensions
 			for inset in [{"top":14.0,"bottom":14.0},{"top":59.0,"bottom":34.0}]:
@@ -128,6 +198,9 @@ func run() -> void:
 				game._process(0)
 				controls()
 				check(is_equal_approx(game.field.size.aspect(),540.0/960.0),"Aspect")
+				await pages()
 				print("GEOMETRY ",dimensions," ",inset," ",game.field)
+	view.queue_free()
+	await process_frame
 	print("FRAME_FAILURES ",failures)
 	quit(int(failures>0))

@@ -1,0 +1,39 @@
+name: Combat acceptance
+on:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'data/**'
+      - 'tests/**'
+      - '.github/workflows/combat-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: combat-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  flight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: tools/install-godot.sh
+      - run: godot --headless --editor --import --quit
+      - name: Hull, counter and render checks
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/starrun-visuals
+          for test in regent_resolution ship_signatures tactical_windows flight_frames arsenal_frames; do
+            log="/tmp/starrun-visuals/$test.log"
+            xvfb-run -a godot --audio-driver Dummy --script "tests/$test.gd" |& tee "$log"
+            if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script' "$log"; then exit 1; fi
+            grep -q '_FAILURES 0' "$log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combat-acceptance
+          path: /tmp/starrun-visuals
+          retention-days: 30
