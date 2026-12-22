@@ -333,9 +333,12 @@ func _run() -> void:
 		await process_frame
 		check(scene.codex_tab == "Fusions" and _contains_text(scene.reading_scroll, "NOVA GUARD") and scene.reading_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "Codex tabs switch and wrap on every viewport")
 		scene._show_menu()
-		for sheet in ["settings", "briefing", "pause"]:
+		for sheet in ["settings", "stats", "briefing", "pause"]:
 			if sheet == "settings":
 				scene._show_settings()
+			elif sheet == "stats":
+				scene._show_flight_stats()
+				check(_contains_text(scene.reading_panel, "Harvester reached"), "Flight stats show encounter milestones")
 			elif sheet == "briefing":
 				scene._show_briefing(false)
 			else:
