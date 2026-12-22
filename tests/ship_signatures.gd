@@ -77,6 +77,18 @@ func _initialize() -> void:
 			s.enemies[2].hp = 0
 			s._update_shots()
 			check(s.shots[0].target != s.charges[0].source,"Dead target released")
+			locks.clear()
+			for shot in s.shots:
+				locks[shot.target] = true
+			check(locks.size()==4 and -1 not in locks,"Reacquire fresh target after emitter death")
+			s.bullets.clear()
+			s._update_shots()
+			locks.clear()
+			for shot in s.shots:
+				locks[shot.target] = true
+			check(locks.size()==4 and -1 not in locks,"Reacquire fresh target after ordnance death")
+			var saved := Sim.new()
+			check(saved.restore(s.snapshot()) and saved.snapshot()==s.snapshot(),"Restore reassigned locks")
 		for evo in ["tempest","conductor"]:
 			for mutation in ["grounding_arc","arc_reactor"]:
 				s = fresh(id)

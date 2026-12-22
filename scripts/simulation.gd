@@ -3813,9 +3813,9 @@ func _hive_screen(count: int) -> void:
 			_signature_cue(b.p)
 			return
 
-func _locks(origin: Vector2, count: int) -> Array:
+func _locks(origin: Vector2, count: int, reserved: Array = []) -> Array:
 	var result: Array = []
-	var ids: Array = []
+	var ids: Array = reserved.duplicate()
 	for c in charges:
 		for e in enemies:
 			if e.id == c.source and e.hp > 0 and e.id not in ids:
@@ -3825,6 +3825,8 @@ func _locks(origin: Vector2, count: int) -> Array:
 		if result.size() >= count:
 			break
 		if b.kind in ["ordnance","mine","slag"] and float(b.get("hp",1)) > 0:
+			if b.get("lock_id",0) in reserved:
+				continue
 			if not b.has("lock_id"):
 				signature.serial = int(signature.get("serial",0)) + 1
 				b.lock_id = -2 - signature.serial
@@ -3836,6 +3838,20 @@ func _locks(origin: Vector2, count: int) -> Array:
 		ids.append(e.id)
 		result.append({"id":e.id,"p":e.p})
 	return result
+
+# Prefer a free target when an emitter, module or missile disappears in
+# flight. Reserve all surviving locks before considering a shared target.
+func _relock(shot: Dictionary) -> int:
+	if ship_id == "wraith" and shot.weapon == "seeker" and tactical_rules() and not shot.get("shard",false):
+		var reserved := []
+		for other in shots:
+			if other.weapon == "seeker" and other.target != -1:
+				reserved.append(other.target)
+		var alternatives := _locks(shot.p,1,reserved)
+		if alternatives.is_empty():
+			alternatives = _locks(shot.p,1)
+		return -1 if alternatives.is_empty() else int(alternatives[0].id)
+	return int(_nearest(shot.p).get("id",-1))
 
 func _update_weapons() -> void:
 	var rate := gun_rate()
@@ -4136,8 +4152,7 @@ func _update_shots() -> void:
 		if (shot.weapon in ["seeker", "barrage"] or bool(shot.get("homing", false))) and shot.target >= 0:
 			var alive := enemies.any(func(e): return e.id == shot.target and e.hp > 0)
 			if not alive:
-				var replacement := _nearest(shot.p)
-				shot.target = int(replacement.get("id", -1))
+				shot.target = _relock(shot)
 		if shot.weapon == "pulse":
 			# Mild forward-only steering: no U-turns or seeker-style pursuit.
 			var candidate: Dictionary = {}
@@ -4165,7 +4180,7 @@ func _update_shots() -> void:
 					found = true
 					break
 			if not found:
-				shot.target = int(_nearest(shot.p).get("id",-1))
+				shot.target = _relock(shot)
 		if shot.weapon == "seeker" and shot.target == -2:
 			for bullet in bullets:
 				if bullet.kind in ["ordnance", "mine", "slag"]:
