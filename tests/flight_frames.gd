@@ -1,6 +1,7 @@
 extends SceneTree
 ## Same harness runs against the base checkout and the PR with a real
 ## pixel-for-point SubViewport. No window stretch or physical display.
+const Bounds = preload("res://tests/text_bounds.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Catalog = preload("res://scripts/catalog.gd")
 class Canvas extends "res://scripts/main.gd":
@@ -58,18 +59,20 @@ func controls() -> void:
 			buttons.append(button)
 	if game.signal_button.visible:
 		buttons.append(game.signal_button)
+	if game.intro_popup_buttons.is_visible_in_tree():
+		buttons.append_array([game.intro_popup_aegis,game.intro_continue])
 	for b in buttons:
+		check(Bounds.fits(b),"HUD button "+b.text)
 		var r: Rect2 = b.get_global_rect()
 		check(r.size.x >= 44 and r.size.y >= 44 and r.position.y >= game.margin.top and r.end.y <= view.size.y-game.margin.bottom+0.01 and r.position.x >= 0 and r.end.x <= view.size.x+0.01,"Target "+str(r))
-		check(not game.field.intersects(r) or b == game.signal_button,"Clear battlefield")
+		check(not game.field.intersects(r) or b in [game.signal_button,game.intro_popup_aegis,game.intro_continue],"Clear battlefield")
 		for other in buttons:
 			check(b == other or not r.intersects(other.get_global_rect()),"Buttons overlap")
 	for label in game.root.find_children("*","Label",true,false):
-		if not label.is_visible_in_tree() or label.text.is_empty() or label.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		if not label.is_visible_in_tree() or label.text.is_empty():
 			continue
 		var rect: Rect2 = label.get_global_rect()
-		var extent: Vector2 = label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size"))
-		check(rect.position.x >= -0.5 and rect.end.x <= view.size.x+0.5 and extent.x <= rect.size.x+1 and extent.y <= rect.size.y+1,"Label "+label.text+" "+str(rect))
+		check(Rect2(Vector2.ZERO,view.size).grow(0.5).encloses(rect) and Bounds.fits(label),"Label "+label.text+" "+str(rect))
 
 func check_page(page: String) -> void:
 	await process_frame
@@ -102,16 +105,25 @@ func check_page(page: String) -> void:
 				for other in targets:
 					check(not other.intersects(shown),page+" overlap "+node.text)
 				targets.append(shown)
+		check(Bounds.fits(node),page+" clipped "+node.text+" "+str(rect.size))
 		if not shown.has_area():
 			continue
 		check(viewport_bounds.grow(1).encloses(shown),page+" offscreen "+node.text+" "+str(shown))
-		if node is Label and not node.text.is_empty() and node.autowrap_mode == TextServer.AUTOWRAP_OFF:
-			var extent: Vector2 = node.get_theme_font("font").get_string_size(node.text,HORIZONTAL_ALIGNMENT_LEFT,-1,node.get_theme_font_size("font_size"))
-			check(extent.x<=rect.size.x+1,page+" clipped "+node.text+" "+str(extent.x)+" vs "+str(rect.size.x))
-		if node is Button and not node.text.is_empty():
-			var extent: Vector2 = node.get_theme_font("font").get_string_size(node.text,HORIZONTAL_ALIGNMENT_LEFT,-1,node.get_theme_font_size("font_size"))
-			check(extent.x<=rect.size.x+1,page+" button label "+node.text)
 	check(not targets.is_empty() or page=="boss",page+" no action")
+
+func tap_title(prefix: String) -> void:
+	for b in game.overlay.find_children("*","Button",true,false):
+		if b.text.begins_with(prefix) and b.is_visible_in_tree() and not b.disabled:
+			for down in [true,false]:
+				var event := InputEventMouseButton.new()
+				event.button_index = MOUSE_BUTTON_LEFT
+				event.position = b.get_global_rect().get_center()
+				event.pressed = down
+				view.push_input(event,true)
+			await process_frame
+			check(game.mode == "playing" and game.flight_started,"Single tap "+prefix+" -> "+game.mode)
+			return
+	check(false,"Missing "+prefix)
 
 func pages() -> void:
 	game._show_pause()
@@ -138,17 +150,34 @@ func pages() -> void:
 	check(game.overlay.find_child("SelectedShipArt",true,false).ship_id=="wraith","Saved hull on title")
 	check(game.overlay.find_child("SelectedPilotPortrait",true,false).pilot_id=="hunter","Saved pilot on title")
 	check(game.overlay.find_children("*","Button",true,false).any(func(b): return b.text.begins_with("Resume") and not b.disabled),"Resume action")
+	await tap_title("Resume")
+	check(game.sim.ship_id=="wraith" and game.sim.pilot_id=="hunter","Resume inherited saved flight")
 	game.services.delete_run()
 	game.profile.intro_status = "complete"
 	game._show_menu()
 	await check_page("menu")
 	check(game.overlay.find_child("SelectedShipArt",true,false).ship_id==game.profile.ship,"Restore selected hull")
 	check(game.overlay.find_children("*","Button",true,false).any(func(b): return b.text=="Launch" and not b.disabled),"Launch action")
+	await tap_title("Launch")
+	check(game.sim.ship_id==game.profile.ship,"Launch selected ship")
+	game._show_menu()
 	game._loadout_tab("Style")
 	await check_page("styles")
 	game._clear_overlay()
-	game.mode = "playing"
-	game.flight_started = true
+	game.services.delete_run()
+	game._new_intro_run(true)
+	game.sim.intro_aegis_prompt = true
+	game._show_intro_aegis()
+	game._process(0)
+	await process_frame
+	await process_frame
+	check(game.intro_popup_buttons.is_visible_in_tree(),"First Flight actions")
+	controls()
+	game._continue_intro_aegis()
+	game.services.delete_run()
+	game.sim = Sim.new(501)
+	game._layout()
+	game._process(0)
 
 func run() -> void:
 	view.size = Vector2i(390,844)
@@ -187,6 +216,18 @@ func run() -> void:
 		if DisplayServer.get_name()!="headless": await render("world-%d" % stage)
 	if not baseline:
 		view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var probe := Label.new()
+		probe.clip_text = true
+		probe.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		probe.text = "A long label which must be detected"
+		view.add_child(probe)
+		probe.size = Vector2(52,24)
+		check(not Bounds.fits(probe),"Detect ellipsis")
+		probe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		probe.max_lines_visible = 1
+		probe.size = Vector2(52,24)
+		check(not Bounds.fits(probe),"Detect truncated wrap")
+		probe.queue_free()
 		for dimensions in [Vector2i(320,568),Vector2i(375,667),Vector2i(390,844),Vector2i(430,932),Vector2i(768,1024),Vector2i(1024,1366)]:
 			view.size = dimensions
 			for inset in [{"top":14.0,"bottom":14.0},{"top":59.0,"bottom":34.0}]:
