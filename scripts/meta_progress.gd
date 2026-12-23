@@ -1,4 +1,5 @@
 extends RefCounted
+const Liveries = preload("res://scripts/liveries.gd")
 ## Local, offline progression. Achievements are earned from completed real runs.
 ## Daily flights use the same UTC seed, ship, pilot and zero-Hangar loadout
 ## for everyone. Replays improve a local best, but do not farm Core rewards.
@@ -163,6 +164,7 @@ static func daily_score(sim: RefCounted) -> int:
 	return int(sim.stage_clears) * 10000 + int(sim.kills) * 3 + int(sim.level) * 50 + (5000 if sim.won else 0) + maxi(0, roundi(float(sim.hull)))
 
 static func prepare(profile: Dictionary) -> void:
+	Liveries.prepare(profile)
 	RivalCaptains.prepare(profile)
 	if not profile.get("achievements", {}) is Dictionary:
 		profile.achievements = {}
@@ -329,6 +331,9 @@ static func settle(profile: Dictionary, sim: RefCounted) -> Dictionary:
 	# the optional extension is survived. Daily and late starts retain their
 	# existing eligibility. The normal settlement key still prevents duplicates.
 	var campaign_cleared: bool = bool(sim.won) or (secret and worlds == 4) or (not daily and bool(sim.endless_enabled) and int(sim.stage_clears) >= 4)
+	if full_run and not daily and worlds >= 1 and not sim.intro_run:
+		if Liveries.award(profile,sim.ship_id,unique_key):
+			result.livery = Liveries.ITEMS[sim.ship_id][1]
 	if full_run and campaign_cleared:
 		stats.victories = int(stats.victories) + 1
 		if str(sim.difficulty) == "hard":

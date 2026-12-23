@@ -28,12 +28,15 @@ static func refresh(host) -> void:
 	host.shield_meter.value = clampf(sim.shield / maxf(1.0, sim.max_shield) * 100.0, 0.0, 100.0)
 	host.hull_caption.text = "HULL  %d/%d" % [ceili(sim.hull), ceili(sim.max_hull)]
 	host.shield_caption.text = "SHIELD  %d/%d" % [ceili(sim.shield), ceili(sim.max_shield)]
+	for label in [host.hull_caption,host.shield_caption]:
+		fit_label(label)
 	var seconds := int(sim.time - sim.stage_start)
 	if sim.intro_run:
 		host.status.text = "%02d:%02d" % [seconds / 60, seconds % 60]
 	else:
 		host.hud.add_theme_font_size_override("font_size", 18)
 		host.status.text = "%s  %02d:%02d" % [sim.difficulty.left(1).to_upper() if host.status.size.x < 110.0 else sim.difficulty.to_upper(), seconds / 60, seconds % 60]
+	fit_label(host.status)
 	for i in range(Catalog.ACTIVE_SLOTS):
 		var button: Button = host.ability_buttons[i]
 		var occupied: bool = i < sim.active_slots.size()
@@ -62,6 +65,11 @@ static func refresh(host) -> void:
 			status_label.add_theme_color_override("font_color", Color("80f5cd") if precise else Color("ffc078"))
 			var pulse: float = 1.0 if bool(host.profile.get("reduced",false)) else 0.78 + 0.22 * sin(host.visual_time * 8.0)
 			button.modulate = Color(1.0,1.0,1.0,1.0).lerp(Color("a2ffe1") if precise else Color("ffd0a0"), pulse)
+		elif not button.disabled and sim.counter_ready(id):
+			status_label.text = "COUNTER"
+			fit_label(status_label, 13, 10)
+			status_label.add_theme_color_override("font_color", Color("80f5cd"))
+			button.modulate = Color("a2ffe1")
 		else:
 			button.modulate = Color.WHITE
 			fit_label(status_label, 16, 11)

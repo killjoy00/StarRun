@@ -1,4 +1,5 @@
 extends Node2D
+const Liveries = preload("res://scripts/liveries.gd")
 const Simulation = preload("res://scripts/simulation.gd")
 const FirstFlight = preload("res://scripts/first_flight.gd")
 const Services = preload("res://scripts/platform_services.gd")
@@ -117,6 +118,7 @@ var result_daily_best := -1
 var result_new_best := false
 var result_rival_news: Dictionary = {}
 var result_unlocked: Array = []
+var result_livery := ""
 var rival_stinger_clock := 0.0
 var boss_intro_clock := 0.0
 var boss_intro_stage := 0 # The world whose boss intro has played; not replayed on resume.
@@ -567,11 +569,11 @@ func _layout() -> void:
 		toast_panel.size = Vector2(minf(410.0,size.x-32.0),0.0)
 	var inset := _insets()
 	var compact := _compact_ui()
-	var safe_top: float = float(inset.top) + 7.0
-	var field_top := safe_top + (160.0 if flight_started and sim.intro_run else 92.0)
-	var reserved := 128.0 if compact else 196.0
+	var safe_top: float = float(inset.top) + 2.0
+	var field_top := safe_top + (160.0 if flight_started and sim.intro_run else 76.0)
+	var reserved := 88.0 if compact else 184.0
 	var usable_height := maxf(80.0, size.y - field_top - reserved - float(inset.bottom))
-	scale_factor = minf((size.x - 24.0) / 540.0, usable_height / 960.0)
+	scale_factor = minf((size.x - 4.0) / 540.0, usable_height / 960.0)
 	field = Rect2(Vector2((size.x - 540.0 * scale_factor) * 0.5, field_top), Vector2(540, 960) * scale_factor)
 	clip.position = field.position
 	clip.size = field.size
@@ -582,11 +584,11 @@ func _layout() -> void:
 	# Narrow headers abbreviate rather than painting over the Build control.
 	var toolbar_start := size.x - 14.0 - 196.0 if compact else field.end.x - 174.0
 	var top_label_width := maxf(70.0, minf(132.0 if compact else 200.0, toolbar_start - chrome_x - 10.0))
-	hud.position = Vector2(chrome_x, safe_top + 4.0)
+	hud.position = Vector2(chrome_x, safe_top)
 	hud.size = Vector2(top_label_width, 24)
-	status.position = Vector2(chrome_x, safe_top + 28.0)
+	status.position = Vector2(chrome_x, safe_top + 24.0)
 	status.size = Vector2(top_label_width, 20)
-	var meter_y := safe_top + 58.0
+	var meter_y := safe_top + 48.0
 	var meter_width := (chrome_width - 10.0) * 0.5
 	hull_meter.position = Vector2(chrome_x, meter_y)
 	shield_meter.position = Vector2(chrome_x + meter_width + 10.0, meter_y)
@@ -602,28 +604,28 @@ func _layout() -> void:
 	signal_label.position = signal_button.position
 	signal_label.size = signal_button.size
 	signal_label.add_theme_stylebox_override("normal", Kit.box(Color("101f24"), HiddenSector.COLOR, 10, 1, 10, 5))
-	var controls_width := minf(size.x - 28.0, maxf(330.0, field.size.x))
+	var controls_width := minf(size.x - 4.0, maxf(352.0, field.size.x))
 	var controls_x := (size.x - controls_width) * 0.5
 	var button_width := (controls_width - (15.0 if compact else 6.0)) / (4.0 if compact else 2.0)
 	for i in range(Catalog.ACTIVE_SLOTS):
 		var button: Button = ability_buttons[i]
-		button.position = Vector2(controls_x + i * (button_width + 5.0), field.end.y + 9.0) if compact else Vector2(controls_x + (i % 2) * (button_width + 6.0), field.end.y + 9.0 + int(i / 2) * 84.0)
-		button.size = Vector2(button_width, 102.0 if compact else 80.0)
-		button.custom_minimum_size.y = button.size.y
+		button.position = Vector2(controls_x + i * (button_width + 5.0), field.end.y + 5.0) if compact else Vector2(controls_x + (i % 2) * (button_width + 6.0), field.end.y + 9.0 + int(i / 2) * 84.0)
+		button.custom_minimum_size.y = 80.0
+		button.size = Vector2(button_width, 80.0)
 		button.add_theme_font_size_override("font_size", 16 if compact else 15)
 		var badge: Control = button.get_child(0)
 		# IconBadge starts with a 32pt minimum. Explicitly size it so it
 		# cannot expand back into the name row after the Control resolves.
-		badge.custom_minimum_size = Vector2(28, 28) if compact else Vector2(32, 32)
+		badge.custom_minimum_size = Vector2(24, 24) if compact else Vector2(32, 32)
 		badge.size = badge.custom_minimum_size
-		badge.position = Vector2((button_width - badge.size.x) * 0.5, 5.0) if compact else Vector2(8, 16)
+		badge.position = Vector2((button_width - badge.size.x) * 0.5, 1.0) if compact else Vector2(8, 16)
 		var name_label: Label = button.get_node("AbilityName")
 		var status_label: Label = button.get_node("AbilityStatus")
 		for label in [name_label, status_label]:
 			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if compact else HORIZONTAL_ALIGNMENT_LEFT
-		name_label.position = Vector2(3, 41) if compact else Vector2(44, 13)
+		name_label.position = Vector2(3, 25) if compact else Vector2(44, 13)
 		name_label.size = Vector2(button_width - 6.0, 24) if compact else Vector2(button_width - 50.0, 24)
-		status_label.position = Vector2(3, 70) if compact else Vector2(44, 43)
+		status_label.position = Vector2(3, 49) if compact else Vector2(44, 43)
 		status_label.size = Vector2(button_width - 6.0, 24) if compact else Vector2(button_width - 50.0, 24)
 		var cooldown_bar: ProgressBar = cooldown_meters[i]
 		cooldown_bar.position = Vector2(7.0, button.size.y - 6.0)
@@ -637,9 +639,9 @@ func _layout() -> void:
 			var style: StyleBoxFlat = button.get_theme_stylebox(state).duplicate()
 			style.set_content_margin_all(2.0)
 			button.add_theme_stylebox_override(state, style)
-	var top_height := 44.0 if compact else 36.0
+	var top_height := 44.0
 	var toolbar_right := size.x - 14.0 if compact else field.end.x
-	var pause_width := 44.0 if compact else 42.0
+	var pause_width := 44.0
 	var speed_width := 58.0 if compact else 46.0
 	var build_width := 78.0 if compact else 74.0
 	pause_button.position = Vector2(toolbar_right - pause_width, safe_top)
@@ -655,7 +657,7 @@ func _layout() -> void:
 			var toolbar_style: StyleBoxFlat = control.get_theme_stylebox(state).duplicate()
 			toolbar_style.set_content_margin_all(4.0)
 			control.add_theme_stylebox_override(state, toolbar_style)
-	var wide := size.x > 950
+	var wide := field.position.x >= 286.0 and size.y >= 856.0
 	var first_flight := flight_started and bool(sim.intro_run)
 	var side_y := 176.0 if first_flight else 160.0
 	var build_x := field.position.x - 260.0
@@ -669,16 +671,16 @@ func _layout() -> void:
 	build_label.size = Vector2(235, 600)
 	report_label.position = Vector2(report_x, side_y)
 	report_label.size = Vector2(220, 600)
-	sound_button.position = Vector2(16, size.y - 52)
-	sound_button.size = Vector2(90, 36)
-	sound_button.custom_minimum_size.y = 36
-	low_fx_button.position = Vector2(size.x - 106, size.y - 52)
-	low_fx_button.size = Vector2(90, 36)
-	low_fx_button.custom_minimum_size.y = 36
+	sound_button.position = Vector2(16, size.y - float(inset.bottom) - 46)
+	sound_button.size = Vector2(90, 44)
+	sound_button.custom_minimum_size.y = 44
+	low_fx_button.position = Vector2(size.x - 106, size.y - float(inset.bottom) - 46)
+	low_fx_button.size = Vector2(90, 44)
+	low_fx_button.custom_minimum_size.y = 44
 	sound_button.visible = wide
-	music_button.position = Vector2(114, size.y - 52)
-	music_button.size = Vector2(90, 36)
-	music_button.custom_minimum_size.y = 36
+	music_button.position = Vector2(114, size.y - float(inset.bottom) - 46)
+	music_button.size = Vector2(90, 44)
+	music_button.custom_minimum_size.y = 44
 	music_button.visible = wide
 	low_fx_button.visible = wide
 	_layout_intro_hud()
@@ -775,7 +777,7 @@ func _ui_button(parent: Node, title: String, action: Callable, kind: String = "s
 	var button := Button.new()
 	button.text = title
 	Kit.style_button(button, kind, 18 if kind == "primary" else 16, 10, 8.0 if in_row else 14.0)
-	button.custom_minimum_size.y = height
+	button.custom_minimum_size.y = maxf(44.0,height)
 	if in_row:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.clip_text = true
@@ -1166,7 +1168,9 @@ func _show_menu() -> void:
 	hero.name = "SelectedShipArt"
 	hero.style = "flight"
 	hero.labels = false
-	hero.ship_id = profile.ship
+	var saved := _saved_flight()
+	hero.ship_id = str(saved.get("ship_id",profile.ship))
+	hero.signature_preview = Liveries.equipped(profile,hero.ship_id)
 	ship_slot.add_child(hero)
 	hero.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -1179,7 +1183,7 @@ func _show_menu() -> void:
 	loadout_strip.add_child(loadout_row)
 	var portrait := PilotPortrait.new()
 	portrait.name = "SelectedPilotPortrait"
-	portrait.pilot_id = profile.pilot
+	portrait.pilot_id = str(saved.get("pilot_id",profile.pilot))
 	portrait.custom_minimum_size = Vector2(38, 38)
 	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	loadout_row.add_child(portrait)
@@ -1188,8 +1192,8 @@ func _show_menu() -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
 	loadout_row.add_child(names)
-	var ship: Dictionary = Catalog.ship(profile.ship)
-	var pilot: Dictionary = Catalog.pilot(profile.pilot)
+	var ship: Dictionary = Catalog.ship(hero.ship_id)
+	var pilot: Dictionary = Catalog.pilot(portrait.pilot_id)
 	Kit.label(names, _name_part(ship.name, 0), 19, Kit.TEXT)
 	Kit.label(names, "Pilot · " + _name_part(pilot.name, 0), 14, Kit.MUTED)
 	var change_button := _ui_button(loadout_row, "Change", _open_loadout.bind("menu"), "ghost", 44)
@@ -1241,7 +1245,6 @@ func _show_menu() -> void:
 		segments.add_child(segment)
 	_start_world_picker(body, current)
 	# A short navigation rail stays above the thumb-reachable primary action.
-	var saved := _saved_flight()
 	# Two short rows: five labels in one row were cut off ("Hanga...") on phones.
 	var row := HBoxContainer.new()
 	row.name = "MenuNavTop"
@@ -1374,6 +1377,9 @@ func _show_codex() -> void:
 	_page_header(view.top, "FOUND IN FLIGHT", "Codex", _show_menu)
 	Kit.label(view.top, "%d of %d found" % [Codex.found_count(profile), Codex.total()], 15, Kit.MUTED, true)
 	_tabs(view.top, Codex.TABS, codex_tab, _codex_tab)
+	if codex_tab == "Team-ups":
+		for ship in Catalog.SHIPS:
+			_info_card(view.body,ship.name,ship.description,Kit.CYAN)
 	var found: Dictionary = profile.codex
 	var entries: Array = Codex.entries(codex_tab)
 	Kit.label(view.body, "%d of %d %s" % [Codex.found_count(profile, codex_tab), entries.size(), codex_tab.to_lower()], 15, Kit.MUTED, true)
@@ -1495,17 +1501,19 @@ func _show_boss_intro(announce: bool = true) -> void:
 	var stripes: Array = []
 	for i in range(2):
 		var band := Label.new()
-		band.text = "WARNING   ·   ".repeat(12)
+		band.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		band.add_theme_font_override("font", Kit.font(2, 0.25))
 		band.add_theme_font_size_override("font_size", 15)
 		band.add_theme_color_override("font_color", Color("1a0a06"))
 		var plate := StyleBoxFlat.new()
 		plate.bg_color = Kit.DANGER
 		band.add_theme_stylebox_override("normal", plate)
-		band.clip_text = true
+		var unit := "WARNING   ·   "
+		var span := band.get_theme_font("font").get_string_size(unit,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
+		band.text = unit.repeat(maxi(1,floori(screen.x/span))).trim_suffix("   ·   ")
 		band.size = Vector2(screen.x, 28)
 		band.position = Vector2(0.0, center_y + (-104.0 if i == 0 else 96.0))
-		# Grows in from opposite edges; it never extends past the screen.
+		# Whole words only, even during the fade.
 		band.pivot_offset = Vector2(0.0 if i == 0 else screen.x, 14.0)
 		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		overlay.add_child(band)
@@ -1522,7 +1530,11 @@ func _show_boss_intro(announce: bool = true) -> void:
 	var name_label := Kit.label(stack, sim.boss_name(), 42, Color.WHITE)
 	name_label.add_theme_font_override("font", Kit.font(0, 0.8))
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.size.x = screen.x-32
+	CombatHud.fit_label(name_label,42,21)
 	var arrival_line := str(BOSS_TAGLINES.get(sim.boss_name(), "Big, angry and in your way."))
+	if sim.tactical_rules():
+		arrival_line = ["Block the overload or interrupt it to expose the core.", "Break a bay or attack during the ion screen.", "Use support or break a vent to shed heat.", "Use control or defense during gravity lock."][sim.stage-1]
 	if sim.intro_run:
 		arrival_line = "Main gun charging." if sim.intro_scripted else "Watch for the beam."
 	var tagline := Kit.label(stack, arrival_line, 16, Color("ffd9b0"), true)
@@ -1533,8 +1545,8 @@ func _show_boss_intro(announce: bool = true) -> void:
 		var tween := create_tween().set_parallel(true)
 		tween.tween_property(shade, "color:a", 0.62, 0.25)
 		for band in stripes:
-			band.scale.x = 0.0
-			tween.tween_property(band, "scale:x", 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			band.modulate.a = 0.0
+			tween.tween_property(band, "modulate:a", 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		stack.modulate.a = 0.0
 		stack.position.y -= 40.0
 		tween.tween_property(stack, "modulate:a", 1.0, 0.35).set_delay(0.25)
@@ -1724,7 +1736,7 @@ func _show_briefing(launch_after: bool = false) -> void:
 	var box := _sheet("How a run works", "How to play", _close_sheet, false)
 	var steps := [
 		["Autopilot", "Your ship steers and shoots by itself. You never aim."],
-		["Abilities", "Tap the four buttons at the bottom to use abilities. Each one recharges after use."],
+		["Abilities", "Tap equipped abilities at the bottom. Each recharges after use. A lit COUNTER can exploit a boss opening."],
 		["Level up", "Pick an upgrade each time you level up. Two matching abilities at rank 5 can fuse into one."],
 		["Four bosses", "Beat four worlds. Spend the Cores you earn on permanent upgrades in the Hangar."],
 	]
@@ -1917,9 +1929,25 @@ func _show_loadout() -> void:
 	mode = "loadout"
 	var view := _page(1.0, true, 560.0, 24.0)
 	_page_header(view.top, "Next run", "Loadout", _loadout_back, true)
-	_tabs(view.top, ["Ships", "Pilots", "Artifacts"], loadout_tab, _loadout_tab)
+	_tabs(view.top, ["Ships", "Pilots", "Artifacts", "Style"], loadout_tab, _loadout_tab)
 	var body: VBoxContainer = view.body
-	if loadout_tab == "Artifacts":
+	if loadout_tab == "Style":
+		Kit.label(body,"Clear World 1 in a regular run with each ship to earn its style. Styles change appearance only.",16,Kit.MUTED,true)
+		for entry in Catalog.SHIPS:
+			var id: String = entry.id
+			var item: Array = Liveries.ITEMS[id]
+			var earned: bool = profile.livery_awards.has(item[0])
+			var selected := Liveries.equipped(profile,id)
+			var preview := HangarBay.new()
+			preview.ship_id = id
+			preview.labels = false
+			preview.signature_preview = true
+			preview.custom_minimum_size.y = 104
+			body.add_child(preview)
+			Kit.label(body,"%s · %s %s" % [id.capitalize(),item[1],item[2]],16,Kit.TEXT,true)
+			var action := _ui_button(body,("Equipped · Remove" if selected else "Equip") if earned else "Locked · Clear World 1",_style_toggle.bind(id),"secondary",48)
+			action.disabled = not earned
+	elif loadout_tab == "Artifacts":
 		Kit.label(body, "Optional rules for normal runs. The Daily always uses Standard.", 16, Kit.MUTED, true)
 		for entry in Catalog.ARTIFACTS:
 			_artifact_card(body, entry)
@@ -1964,6 +1992,7 @@ func _loadout_card(parent: Node, entry: Dictionary, ships: bool) -> void:
 	if ships:
 		var thumb := HangarBay.new()
 		thumb.ship_id = id
+		thumb.signature_preview = Liveries.equipped(profile,id)
 		thumb.labels = false
 		thumb.custom_minimum_size = Vector2(72, 72)
 		thumb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -3110,6 +3139,8 @@ func _show_results() -> void:
 		_rival_identity(body, sim.rival_record, "RIVAL BEATEN  ·  Trophy added.")
 	if not result_rival_news.is_empty() or sim.rival_outcome == "retired":
 		_ui_button(body, "Rivals", _show_rival_journal, "secondary", 48)
+	if not result_livery.is_empty():
+		_info_card(body,"Style earned",result_livery + " · Equip in Loadout → Style",Kit.CYAN)
 	if not result_unlocked.is_empty():
 		var unlocked_names := PackedStringArray()
 		for id in result_unlocked:
@@ -3616,8 +3647,15 @@ func _process(delta: float) -> void:
 			var previous_attack: String = sim.archive_attack
 			var previous_phase: int = sim.archive_phase
 			var previous_precise: bool = sim.archive_precise_counter_window()
+			var had_danger: bool = sim.beam_danger()
+			var fired: int = sim.beams_fired
 			sim.step()
 			accumulator -= Simulation.DT
+			if not had_danger and sim.beams_fired > fired and not sim.intro_run and not sim.secret_entered:
+				banner_text = "BEAM PASSED"
+				banner_clock = 1.2
+			if not had_danger and sim.beam_danger():
+				accumulator = 0.0
 			if previous_signal != sim.signal_status:
 				_archive_signal_feedback()
 			if sim.archive_boss_reworked() and sim.boss_spawned and previous_phase != sim.archive_phase:
@@ -3662,20 +3700,27 @@ func _process(delta: float) -> void:
 				_show_stage_clear()
 			elif not sim.cards.is_empty():
 				_show_cards()
-			elif not sim.intro_run and sim.stage == 1 and not bool(profile.get("beam_tutorial_seen", false)) and "aegis" in sim.active_slots and not sim.charges.is_empty():
+			elif not sim.intro_run and sim.stage == 1 and not bool(profile.get("beam_tutorial_seen", false)) and "aegis" in sim.active_slots and sim.beam_danger():
 				_show_beam_tutorial()
 		var sector_now := _sector_name(sim.time)
 		if not sim.intro_run and sector_now != last_sector:
 			last_sector = sector_now
 			banner_text = sector_now + "  /  NEW SECTOR"
 			banner_clock = 3.5
-		var warning: bool = not sim.charges.is_empty()
+		var warning: bool = sim.beam_danger()
 		if warning and not previous_warning:
 			if mode != "intro_aegis":
 				sound.play("warning")
 			if sim.boss_spawned and not sim.intro_run:
-				banner_text = "BOSS BEAM · %s · USE A DEFENSE" % sim.boss_attack_pattern.to_upper()
+				banner_text = "BEAM ON COURSE"
 				banner_clock = 2.8
+		if previous_warning and not warning and not sim.intro_run:
+			banner_clock = 1.2
+			banner_text = "BEAM INTERRUPTED"
+			for event in sim.events.slice(-6):
+				if sim.time-float(event.time) < 0.22 and event.message in ["BEAM HIT","BEAM BLOCKED","BEAM PASSED"]:
+					if event.message != "BEAM PASSED" or banner_text == "BEAM INTERRUPTED":
+						banner_text = event.message
 		previous_warning = warning
 		for key in previous_ready:
 			var ready: bool = sim.cooldowns[key] <= 0 and sim.upgrades[key] > 0
@@ -3696,13 +3741,15 @@ func _process(delta: float) -> void:
 				chip_damage = 0.0
 		last_hull = sim.hull
 		save_clock += delta
-		if save_clock > (3.0 if sim.intro_run else 10.0):
+		# A critical beam must never compete with periodic filesystem I/O.
+		# Explicit pause, app background and transition saves stay synchronous.
+		if save_clock > (3.0 if sim.intro_run else 10.0) and not warning and not _archive_counter_warning():
 			save_clock = 0
 			_save_run()
 	sound.update(sim, mode, delta)
 	_play_spectacle_cues(delta)
 	var shake := 0.0
-	if mode == "playing" and not profile.reduced:
+	if mode == "playing" and not profile.reduced and world.detail > 0 and sim.charges.is_empty():
 		for effect in sim.effects:
 			if effect.kind == "hull-hit" or effect.get("boss", false):
 				shake = maxf(shake, minf(4.0, effect.life * 9.0))
@@ -3713,8 +3760,8 @@ func _process(delta: float) -> void:
 	var in_flight: bool = mode in ["playing", "paused", "warp", "beam_tutorial", "intro_aegis", "intro_clear", "intro_crash", "boss_intro", "rival_intro", "rival_retired", "merchant_signal", "merchant_shop", "merchant_confirm", "merchant_receipt"] or (mode == "settings" and sheet_base == "paused")
 	for control in [hud, status, hull_meter, shield_meter, hull_caption, shield_caption, build_button, pause_button, speed_button]:
 		control.visible = in_flight
-	for button in ability_buttons.values():
-		button.visible = in_flight
+	for slot in ability_buttons:
+		ability_buttons[slot].visible = in_flight and int(slot) < sim.active_slots.size()
 	var lesson := mode == "intro_aegis"
 	for button in [speed_button, build_button, pause_button]:
 		button.disabled = lesson or mode in ["intro_clear", "intro_crash"]
@@ -3769,7 +3816,7 @@ func _update_hud() -> void:
 	CombatHud.refresh(self)
 	_update_archive_hud()
 	speed_button.text = _speed_label()
-	speed_button.tooltip_text = "Fast-forward paused for the counter window" if mode == "playing" and _archive_counter_warning() and game_speed > 1.0 else "Change flight speed"
+	speed_button.tooltip_text = "Fast-forward paused for the counter window" if mode == "playing" and _combat_speed() < game_speed else "Change flight speed"
 
 func _archive_signal_feedback() -> void:
 	if sim.signal_status == "offer":
@@ -3954,6 +4001,7 @@ func _finish() -> void:
 	result_daily_best = int(settlement.best_score)
 	result_new_best = bool(settlement.new_best)
 	result_rival_news = settlement.get("rival_news", {})
+	result_livery = str(settlement.get("livery",""))
 	result_unlocked = settlement.get("unlocked", [])
 	if _save_profile():
 		services.delete_run()
@@ -4074,6 +4122,7 @@ func _save_profile() -> bool:
 func _save_run() -> bool:
 	if sim != null and (not sim.ended or sim.intro_run):
 		if services.write_atomic(Services.RUN, sim.snapshot()):
+			save_clock = 0.0
 			return true
 		banner_text = "Run could not be saved"
 		banner_clock = 5.0
@@ -4127,7 +4176,7 @@ func _archive_counter_warning() -> bool:
 	return sim != null and sim.archive_boss_reworked() and sim.archive_challenge_version >= 4 and sim.boss_spawned and not sim.archive_attack.is_empty()
 
 func _combat_speed() -> float:
-	return minf(game_speed,1.0) if _archive_counter_warning() else game_speed
+	return minf(game_speed,1.0) if _archive_counter_warning() or (sim != null and sim.beam_danger()) else game_speed
 
 func _speed_label() -> String:
 	var effective := _combat_speed() if mode == "playing" else game_speed
@@ -4155,8 +4204,15 @@ func _build_to_menu() -> void:
 	_show_menu()
 
 
+func _style_toggle(id: String) -> void:
+	if Liveries.toggle(profile,id):
+		if not _save_profile():
+			Liveries.toggle(profile,id)
+			_queue_toast("Style could not be saved","Try again.")
+		_show_loadout()
+
 func _loadout_tab(value: String) -> void:
-	if value not in ["Ships", "Pilots", "Artifacts"]:
+	if value not in ["Ships", "Pilots", "Artifacts", "Style"]:
 		return
 	# Switching to a shorter tab must begin at its first option, not inherit
 	# the scroll offset of an earlier long Ships or Pilots catalog.
@@ -4193,8 +4249,15 @@ func _draw() -> void:
 	var screen := get_viewport_rect().size
 	draw_rect(Rect2(Vector2.ZERO, screen), Color("050914"))
 	draw_texture_rect(Playfield.SPACE, Rect2(Vector2.ZERO, screen), false, Color(0.23, 0.28, 0.36, 0.45))
-	if screen.x > 950:
+	# Scenery bleeds behind the safe areas. It has no simulation transform.
+	var palette := ["6299ba","407ada","e37246","9059c7","48d8c4"]
+	var tint := Color(palette[4 if sim.secret_entered else (sim.stage-1)%4])
+	for i in range(7):
+		draw_circle(Vector2(screen.x*0.86,screen.y*0.28),screen.y*(0.24+i*0.052),Color(tint,0.022))
+	for i in range(42 if profile.reduced or world.detail < 2 else 108):
+		var y := fposmod(i*73.49 + (0.0 if profile.reduced else visual_time*(5+i%4*7)),screen.y)
+		draw_circle(Vector2(fposmod(i*137.2,screen.x),y),0.6 + (i%3)*0.3,Color(tint,0.48))
+	if field.position.x >= 286.0:
 		draw_string(ThemeDB.fallback_font, Vector2(32, 58), "Star/Run", HORIZONTAL_ALIGNMENT_LEFT, -1, 25, CYAN)
 		if not flight_started or not sim.intro_run:
 			draw_string(ThemeDB.fallback_font, Vector2(screen.x - 220, 56), "FOUR STAGES  /  " + str(ProjectSettings.get_setting("application/config/version")), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
-	draw_rect(field.grow(1), Color("29414b"), false, 1)
