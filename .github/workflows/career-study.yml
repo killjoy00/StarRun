@@ -1,0 +1,66 @@
+name: Matched mobile careers
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/elegant-allen-ml1shu']
+    paths: ['.github/career-study-request.txt']
+permissions:
+  contents: read
+jobs:
+  career:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [never, on_cooldown, timed]
+        cohort: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/install-godot.sh
+      - run: godot --headless --editor --import --quit
+      - run: bash tools/measure-career.sh ${{ matrix.policy }} ${{ matrix.cohort }} 50
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-${{ matrix.policy }}-${{ matrix.cohort }}
+          path: '*.log'
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ship: [0,1,2,3,4,5,6]
+        rep: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/install-godot.sh
+      - run: godot --headless --editor --import --quit
+      - run: bash tools/measure-career.sh probe ${{ matrix.ship }} ${{ matrix.rep }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.ship }}-${{ matrix.rep }}
+          path: '*.log'
+  collect:
+    needs: [career, probes]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: study
+      - run: |
+          grep -h '^ROW ' study/*.log | cut -c5- > study/attempts.jsonl
+          grep -h '^TUTOR ' study/*.log | cut -c7- > study/tutorial.jsonl
+          test "$(wc -l < study/attempts.jsonl)" = 1794
+          test "$(wc -l < study/tutorial.jsonl)" = 30
+          git_revision="${{ github.sha }}"
+          echo "$git_revision" > study/revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study
+          path: |
+            study/*.jsonl
+            study/revision.txt
