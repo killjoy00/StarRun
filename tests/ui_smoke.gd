@@ -1,6 +1,7 @@
 extends SceneTree
 const Sim = preload("res://scripts/simulation.gd")
 const ExpeditionPresentation = preload("res://scripts/expedition_rules.gd")
+const SoundChecks = preload("res://tests/sound_checks.gd")
 class MemoryServices extends "res://scripts/platform_services.gd":
 	var values: Dictionary = {}
 	func write_atomic(path: String, value: Dictionary) -> bool:
@@ -836,6 +837,7 @@ func _run() -> void:
 			await process_frame
 			check(last_route.get_global_rect().end.y <= scene.reading_scroll.get_global_rect().end.y + 2.0, "The third Route can scroll fully above the pinned footer")
 
+	await SoundChecks.run(self, check)
 	print("UI RESULT: %d checks, %d failures" % [checks, failures])
 	scene.queue_free()
 	await process_frame

@@ -1679,7 +1679,7 @@ func _show_settings() -> void:
 	mode = "settings"
 	var box := _sheet("Sound and effects", "Settings", _close_sheet, false)
 	_toggle_row(box, "Sound effects", "Weapons, hits and ability-ready alerts.", bool(profile.sound), _toggle_sound)
-	_toggle_row(box, "Music", "Music during runs.", bool(profile.music), _toggle_music)
+	_toggle_row(box, "Music", "Music in menus and runs.", bool(profile.music), _toggle_music)
 	_toggle_row(box, "Calmer visuals", "Less glow, fewer effects and no screen shake.", bool(profile.reduced), _toggle_fx)
 	if _desktop_window():
 		_toggle_row(box, "Fullscreen", "Also F11 or Alt+Enter.", bool(profile.get("fullscreen", false)), _toggle_fullscreen)
@@ -3316,7 +3316,7 @@ func _show_intro_aegis() -> void:
 	_update_intro_hud()
 	_update_hud()
 	_focus(intro_popup_aegis)
-	sound.play("warning")
+	sound.play("beam-warning")
 	_haptic(45)
 
 func _continue_intro_aegis() -> void:
@@ -3713,7 +3713,7 @@ func _process(delta: float) -> void:
 		var warning: bool = sim.beam_danger()
 		if warning and not previous_warning:
 			if mode != "intro_aegis":
-				sound.play("warning")
+				sound.play("beam-warning")
 			if sim.boss_spawned and not sim.intro_run:
 				banner_text = "BEAM ON COURSE"
 				banner_clock = 2.8
@@ -3725,11 +3725,13 @@ func _process(delta: float) -> void:
 					if event.message != "BEAM PASSED" or banner_text == "BEAM INTERRUPTED":
 						banner_text = event.message
 		previous_warning = warning
+		var ability_ready := false
 		for key in previous_ready:
 			var ready: bool = sim.cooldowns[key] <= 0 and sim.upgrades[key] > 0
-			if ready and not previous_ready[key]:
-				sound.play("ready-" + key)
+			ability_ready = ability_ready or (ready and not previous_ready[key])
 			previous_ready[key] = ready
+		if ability_ready:
+			sound.play("ready")
 		# Discrete hits give feedback immediately. Damage over time (corrosion)
 		# lowers hull every tick, so it is pooled and rate-limited instead of
 		# firing a sound and a vibration on every frame.
@@ -3749,7 +3751,7 @@ func _process(delta: float) -> void:
 		if save_clock > (3.0 if sim.intro_run else 10.0) and not warning and not _archive_counter_warning():
 			save_clock = 0
 			_save_run()
-	sound.update(sim, mode, delta)
+	sound.update(sim, mode, delta, not flight_started or mode in ["menu", "hangar", "loadout", "achievements", "briefing", "codex", "rival_journal"])
 	_play_spectacle_cues(delta)
 	var shake := 0.0
 	if mode == "playing" and not profile.reduced and world.detail > 0 and sim.charges.is_empty():
