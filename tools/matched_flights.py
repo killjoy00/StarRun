@@ -10,7 +10,7 @@ SHIPS = "vanguard kestrel bulwark wraith arcwing haven lancer".split()
 BUDGETS = ("none", "p32", "max")
 
 
-def load(folder):
+def load(folder, *, historical=False):
     data = {}
     for path in sorted(folder.rglob("*.log")):
         for line in path.read_text().splitlines():
@@ -22,7 +22,8 @@ def load(folder):
             key = r["ship"], r["hangar"], r["seed"]
             assert key not in data, ("duplicate", key)
             stages = r["stages"]
-            assert r["final"]["status"] in ("won", "dead")
+            status = r["final"]["status"]
+            assert status in ("won", "dead") or (historical and status == "timeout"), key
             data[key] = (r["final"]["status"], [(s["status"], s["boss_seconds"]) for s in stages],
                          stages[-1]["damage_dealt"], stages[-1]["damage_taken"])
     return data
@@ -60,7 +61,9 @@ def report(before, after, folder):
                 old, new = [summarize([source[k] for k in keys]) for source in (before, after)]
                 delta = [round(100 * (b-a)/len(sample), 2) for a, b in zip(old[0], new[0])]
                 flags = " ".join(f"W{i+1}" for i, d in enumerate(delta) if abs(d) >= 10)
-                cells.append(base + old[0] + new[0] + delta + old[1] + new[1] + [flags])
+                limits = [sum(d[k][0] == "timeout" for k in keys) for d in (before, after)]
+                assert limits[1] == 0, ("unresolved candidate", ship, hangar)
+                cells.append(base + old[0] + new[0] + delta + old[1] + new[1] + [flags] + limits)
                 for j, direction in [(2, "dealt"), (3, "taken")]:
                     for src in sorted(set(old[j]) | set(new[j])):
                         damage.append(base + [direction, src, round(old[j][src], 2), round(new[j][src], 2)])
@@ -68,7 +71,7 @@ def report(before, after, folder):
     cols = [f"{prefix}_w{i}" for prefix in ("control_clears", "candidate_clears", "delta_pp",
                                            "control_boss_mean_s", "candidate_boss_mean_s") for i in range(1, 5)]
     for filename, header, records in [
-        ("campaigns", shared + cols + ["review_worlds"], cells),
+        ("campaigns", shared + cols + ["review_worlds", "control_timeouts", "candidate_timeouts"], cells),
         ("damage", shared + ["direction", "source", "control_total", "candidate_total"], damage)
     ]:
         with (folder / (filename + ".csv")).open("w", newline="") as stream:
@@ -83,4 +86,4 @@ if __name__ == "__main__":
     for name in ["control", "candidate", "output"]:
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    report(load(args.control), load(args.candidate), args.output)
+    report(load(args.control, historical=True), load(args.candidate), args.output)
