@@ -666,6 +666,8 @@ func _draw_player(ship: Vector2, velocity: Vector2) -> void:
 		draw_circle(Vector2(0,-40),power*6,Color.WHITE)
 	# Each unlocked chassis now uses its own silhouette and detailed sprite.
 	draw_texture_rect(SHIPS.get(sim.ship_id, SHIPS.vanguard), Rect2(-46, -51, 92, 92), false,Liveries.color(sim.ship_id,"paint",styled))
+	if styled and profile.livery_awards.has("wings_"+sim.ship_id):
+		Liveries.wings(self,Vector2(0,14),0.85)
 	if sim.pulse_timer > 0.15:
 		_glow(Vector2(0, -35), 6, Color(0.6, 1, 0.9, 0.8))
 	draw_set_transform(Vector2.ZERO)

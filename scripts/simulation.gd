@@ -396,6 +396,7 @@ func enable_expedition_rules() -> bool:
 		return false
 	expedition_rules = true
 	destination_rules_version = 1
+	if challenge.is_empty(): income_version = 1
 	return true
 
 func expedition_active() -> bool:
@@ -609,7 +610,8 @@ func step() -> void:
 		_offer_cards()
 
 func _spawn_campaign_encounters() -> void:
-	_update_signal()
+	if challenge.get("kind") == "gauntlet": return
+	if challenge.is_empty(): _update_signal()
 	wave_drift += DT * (spawn_flow() - 1.0)
 	if not boss_spawned and wave_elapsed() >= (HiddenSector.BOSS_AT if secret_entered else float(content.boss_at)):
 		_spawn_boss()
@@ -806,6 +808,7 @@ func stage_count() -> int:
 	return maxi(int(content.stage_count), stage + 1) if endless_enabled else int(content.stage_count)
 
 func enable_endless() -> bool:
+	if not challenge.is_empty(): return false
 	if secret_entered or endless_enabled or stage != int(content.stage_count) or not stage_transition_queued or stage_clears != stage:
 		return false
 	endless_enabled = true
@@ -2015,6 +2018,7 @@ func choose_lab_mutation(id: String) -> bool:
 	return true
 
 func can_enter_secret() -> bool:
+	if not challenge.is_empty(): return false
 	return daily_day.is_empty() and not endless_enabled and not secret_entered and not ended and stage == int(content.stage_count) and stage_clears == stage and stage_transition_queued and signal_count >= HiddenSector.REQUIRED_SIGNALS
 
 func _update_signal() -> void:
@@ -2515,6 +2519,25 @@ const AUTO_PICK_ORDER := ["seeker", "pulse", "arc", "lance", "regen", "hull",
 	"armor", "munitions", "autoloader", "coolant", "shield", "targeting",
 	"repair_bots", "harvester", "amplifier", "nova", "aegis",
 	"barrage", "overdrive", "chrono", "mend", "repair"]
+
+# Optional for ordinary campaign flights only. Follow the established
+# catch-up priority, but delegate only existing guns, armor or systems.
+# Never consume tools, a new active, an evolution or a fusion decision.
+func repeat_rank_index() -> int:
+	if not expedition_active() or not challenge.is_empty() or intro_run or stage < 2 or stage > 4:
+		return -1
+	if cards.is_empty() or not pending_build_choices.is_empty() or catch_up_levels > 0 or smuggler_draft_open or hull < 0.40*max_hull:
+		return -1
+	for card in cards:
+		var id: String = card.id
+		var rank := int(upgrades.get(id,0))
+		if card.tag in ["RECOVERY","MUTATION"]: return -1
+		if card.tag == "ABILITY" and (rank == 0 or not fusion_target(id).is_empty()): return -1
+		if card.tag == "WEAPON" and rank < 5 and rank+rank_gain(card,rank) >= 5 and not weapon_evolutions.has(id): return -1
+	var index := auto_pick_index()
+	var pick: Dictionary = cards[index]
+	if pick.tag == "ABILITY" or int(upgrades.get(pick.id,0)) == 0 or pick.id not in AUTO_PICK_ORDER: return -1
+	return index
 
 func auto_pick_index() -> int:
 	var best := 0
@@ -3786,8 +3809,14 @@ func gun_rate() -> float:
 # Signature charge belongs to the flight. No cosmetic/profile input and
 # no extra RNG draws just to pick secondary targets.
 var signature := {}
+var mastery_events := 0
+var auto_rank := false
+var income_version := 0 # Absence keeps a suspended campaign on its original payout.
+var challenge := {}
 
-func _signature_cue(at: Vector2) -> void:
+func _signature_cue(at: Vector2, qualifies := true) -> void:
+	if qualifies and challenge.is_empty() and daily_day.is_empty() and not intro_run:
+		mastery_events += 1
 	effects.append({"kind":"signature","p":at,"hull":ship_id,"born":tick,"life":0.58,"max_life":0.58})
 
 func _volley_boost() -> float:
@@ -3936,7 +3965,7 @@ func _update_weapons() -> void:
 				if locks.is_empty():
 					volley = 0
 				else:
-					_signature_cue(origin)
+					_signature_cue(origin, locks.size() > 1 and locks[0].id != locks[1].id)
 			for n in range(volley):
 				if split:
 					var lock: Dictionary = locks[n % locks.size()]
@@ -4620,6 +4649,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		_log("%s destroyed · Stage %d complete" % [boss_name(), stage])
 
 func _award_enemy_xp(base_xp: float) -> void:
+	if challenge.get("kind") == "gauntlet": return
 	xp += base_xp * (1.0 + meta.xp * hangar_rank_bonus("xp") + upgrades.harvester * 0.08 + (0.15 if rank_at("harvester", 5) else 0.0) + (0.25 if rank_at("harvester", 10) else 0.0) + (0.20 if passive_link_active("field_recovery") else 0.0) + (0.25 if pilot_id == "scavenger" else 0.0)) * _route_value("xp", 1.50 if route_choice == "bounty" else 1.0)
 	while xp >= xp_needed():
 		xp -= xp_needed()
@@ -4649,7 +4679,7 @@ func _hit(amount: float, kind: String, source: String) -> void:
 		if ship_id == "vanguard" and tactical_rules() and tick <= int(signature.get("guard",-1)) and amount > 0:
 			signature.erase("guard")
 			signature.armed = true
-			_signature_cue(ship_position())
+			_signature_cue(ship_position(), false)
 		prevented += amount
 		effects.append({"kind": "shield-hit", "p": ship_position(), "life": 0.16, "max_life": 0.16, "born": tick})
 		return
@@ -5533,10 +5563,19 @@ func _log(message: String) -> void:
 	if events.size() > 120:
 		events.pop_front()
 
+func earned_income() -> bool:
+	return income_version >= 1 and expedition_active() and challenge.is_empty() and not intro_run
+
 func salvage_core_cap() -> int:
+	# Every activation can earn again. Limit the raw bonus before difficulty,
+	# economy ranks and Charter multiply it, including in Endless.
+	if earned_income():
+		var rank := maxi(int(upgrades.salvage),int(upgrades.scrap_converter))
+		return 2 + int(rank / 3) + int(synergy_active("salvager"))
 	return 20 + 4 * int(upgrades.salvage)
 
 func payout() -> int:
+	if not challenge.is_empty(): return 0
 	if secret_entered:
 		return secret_payout
 	# A flat amount per run and per world cleared carries more of the reward
@@ -5547,7 +5586,12 @@ func payout() -> int:
 	var skipped: int = mini(start_world - 1, stage_clears)
 	var played: int = stage_clears - skipped
 	var world_pay: int = 20 * played + 5 * (stage_clears * stage_clears - skipped * skipped) + meta.bounty * 5 * played
-	var base: int = int((30 + int(kills / 30) + meta.stipend * 2 + world_pay + bonus_cores) * (1.0 + meta.cores * 0.08) * float(Catalog.REWARD_MULTIPLIERS[difficulty]))
+	var stipend: int = 30 + meta.stipend * 2
+	# Only a new Normal opening defeat is prorated. A clear, a late start,
+	# banked choices, kill income and the existing advanced recovery survive.
+	if earned_income() and difficulty == "normal" and start_world == 1 and ended and played == 0 and time < 90.0:
+		stipend = floori(stipend * time / 90.0)
+	var base: int = int((stipend + int(kills / 30) + world_pay + bonus_cores) * (1.0 + meta.cores * 0.08) * float(Catalog.REWARD_MULTIPLIERS[difficulty]))
 	var advanced_recovery: bool = expedition_active() and difficulty != "normal" and played == 0
 	if advanced_recovery:
 		base = Expedition.early_advanced_base(kills, int(meta.stipend), bonus_cores, int(meta.cores), float(Catalog.REWARD_MULTIPLIERS[difficulty]))
@@ -5579,6 +5623,10 @@ func snapshot() -> Dictionary:
 		state[key] = get(key)
 	for key in ["expedition_rules", "destination_rules_version", "smuggler_draft_pending", "smuggler_draft_open", "destination_choice", "route_offers", "mutation_offers", "mutation_lab_seen", "stage_casts", "escort_left", "escort_timer", "escort_count", "escort_damage", "ion_mines", "guard_left", "guard_timer", "guard_count", "aftercast_left", "overdrive_left", "chrono_left", "emp_left", "barrier_left", "focus_left", "decoy_left", "jammer_left", "salvage_left", "corrosion_left", "heat_left", "gravity_left", "last_boss_position", "bonus_cores", "choice_cores", "mend_left", "mend_rate", "emergency_used", "second_wind_used", "salvage_window_cores", "arc_timer", "lance_timer", "rerolls_left", "pilot_rerolls_left", "banishes_left", "skips_left", "banished"]:
 		state[key] = get(key)
+	if not challenge.is_empty(): state.challenge = challenge.duplicate(true)
+	if mastery_events > 0: state.mastery_events = mastery_events
+	if auto_rank: state.auto_rank = true
+	if income_version > 0: state.income_version = income_version
 	if campaign_choreography_version >= 4 and not signature.is_empty():
 		state.signature = signature
 	# Pre-choreography flights are intentionally version 0. Keep their exact
@@ -5611,6 +5659,10 @@ func restore(state: Dictionary) -> bool:
 				set(key, state[key].duplicate(true))
 			else:
 				set(key, state[key])
+	if not state.has("challenge"): challenge.clear()
+	if not state.has("mastery_events"): mastery_events = 0
+	if not state.has("auto_rank"): auto_rank = false
+	if not state.has("income_version"): income_version = 0
 	if not state.has("signature"):
 		signature.clear()
 	if not state.has("campaign_choreography_version"):

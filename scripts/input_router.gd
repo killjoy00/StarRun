@@ -53,7 +53,7 @@ static func back(host) -> bool:
 		host._close_sheet()
 	elif host.mode == "loadout":
 		host._loadout_back()
-	elif host.mode in ["hangar", "codex", "achievements"]:
+	elif host.mode in ["hangar", "codex", "achievements", "challenges"]:
 		host._show_menu()
 	else:
 		return false

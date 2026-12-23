@@ -12,6 +12,7 @@ const SHIPS = {
 }
 const Catalog = preload("res://scripts/catalog.gd")
 var signature_preview := false
+var gold_wings := false
 var ship_id := "vanguard"
 var clock := 0.0
 ## "bay" is the service dock; "flight" is the title-screen hero with streaking stars.
@@ -96,3 +97,5 @@ func _draw_ship(center: Vector2, radius: float) -> void:
 	if signature_preview and Liveries.ITEMS.has(ship_id) and Liveries.ITEMS[ship_id][2] == "victory":
 		Liveries.flourish(self,ship_id,center,radius*1.05)
 	draw_texture_rect(SHIPS.get(ship_id, SHIPS.vanguard), Rect2(center - ship_size * 0.5, ship_size), false,Liveries.color(ship_id,"paint",signature_preview))
+	if signature_preview and gold_wings:
+		Liveries.wings(self,center+Vector2(0,radius*0.28),radius/60.0)

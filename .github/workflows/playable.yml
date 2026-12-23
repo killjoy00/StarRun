@@ -45,6 +45,14 @@ jobs:
             echo "::error::Godot reported a run-progression script error"
             exit 1
           fi
+      - name: Weekly, mastery, gauntlet and save isolation
+        run: |
+          set -euo pipefail
+          bash tools/test-events.sh
+          for test in gauntlet event_layout event_recovery career_guards; do
+            godot --headless --script "tests/$test.gd" |& tee "/tmp/$test.log"
+            if grep -Eq 'SCRIPT ERROR:|ERROR:' "/tmp/$test.log"; then exit 1; fi
+          done
       - name: Campaign formation and boss choreography checks
         run: |
           set -o pipefail

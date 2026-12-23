@@ -272,6 +272,7 @@ static func settle(profile: Dictionary, sim: RefCounted) -> Dictionary:
 	var records: Dictionary = profile.daily_records
 	var record: Dictionary = records.get(day, {})
 	var result := {"earned":0,"awarded":[],"daily":daily,"score":-1,"best_score":-1,"new_best":false,"rival_news":{},"codex_new":0,"unlocked":[]}
+	if not sim.challenge.is_empty(): return result
 	# Codex discoveries merge idempotently, so a repeated settle is harmless.
 	if sim.has_method("note_codex"):
 		sim.note_codex()
@@ -334,6 +335,8 @@ static func settle(profile: Dictionary, sim: RefCounted) -> Dictionary:
 	if full_run and not daily and worlds >= 1 and not sim.intro_run:
 		if Liveries.award(profile,sim.ship_id,unique_key):
 			result.livery = Liveries.ITEMS[sim.ship_id][1]
+	if Liveries.record(profile,sim,unique_key):
+		result.livery = "Gold wings · " + str(Liveries.ITEMS[sim.ship_id][1])
 	if full_run and campaign_cleared:
 		stats.victories = int(stats.victories) + 1
 		if str(sim.difficulty) == "hard":
