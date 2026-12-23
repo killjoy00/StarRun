@@ -396,6 +396,7 @@ func enable_expedition_rules() -> bool:
 		return false
 	expedition_rules = true
 	destination_rules_version = 1
+	if challenge.is_empty(): income_version = 1
 	return true
 
 func expedition_active() -> bool:
@@ -3810,6 +3811,7 @@ func gun_rate() -> float:
 var signature := {}
 var mastery_events := 0
 var auto_rank := false
+var income_version := 0 # Absence keeps a suspended campaign on its original payout.
 var challenge := {}
 
 func _signature_cue(at: Vector2, qualifies := true) -> void:
@@ -5561,7 +5563,15 @@ func _log(message: String) -> void:
 	if events.size() > 120:
 		events.pop_front()
 
+func earned_income() -> bool:
+	return income_version >= 1 and expedition_active() and challenge.is_empty() and not intro_run
+
 func salvage_core_cap() -> int:
+	# Every activation can earn again. Limit the raw bonus before difficulty,
+	# economy ranks and Charter multiply it, including in Endless.
+	if earned_income():
+		var rank := maxi(int(upgrades.salvage),int(upgrades.scrap_converter))
+		return 2 + int(rank / 3) + int(synergy_active("salvager"))
 	return 20 + 4 * int(upgrades.salvage)
 
 func payout() -> int:
@@ -5576,7 +5586,12 @@ func payout() -> int:
 	var skipped: int = mini(start_world - 1, stage_clears)
 	var played: int = stage_clears - skipped
 	var world_pay: int = 20 * played + 5 * (stage_clears * stage_clears - skipped * skipped) + meta.bounty * 5 * played
-	var base: int = int((30 + int(kills / 30) + meta.stipend * 2 + world_pay + bonus_cores) * (1.0 + meta.cores * 0.08) * float(Catalog.REWARD_MULTIPLIERS[difficulty]))
+	var stipend: int = 30 + meta.stipend * 2
+	# Only a new Normal opening defeat is prorated. A clear, a late start,
+	# banked choices, kill income and the existing advanced recovery survive.
+	if earned_income() and difficulty == "normal" and start_world == 1 and ended and played == 0 and time < 90.0:
+		stipend = floori(stipend * time / 90.0)
+	var base: int = int((stipend + int(kills / 30) + world_pay + bonus_cores) * (1.0 + meta.cores * 0.08) * float(Catalog.REWARD_MULTIPLIERS[difficulty]))
 	var advanced_recovery: bool = expedition_active() and difficulty != "normal" and played == 0
 	if advanced_recovery:
 		base = Expedition.early_advanced_base(kills, int(meta.stipend), bonus_cores, int(meta.cores), float(Catalog.REWARD_MULTIPLIERS[difficulty]))
@@ -5611,6 +5626,7 @@ func snapshot() -> Dictionary:
 	if not challenge.is_empty(): state.challenge = challenge.duplicate(true)
 	if mastery_events > 0: state.mastery_events = mastery_events
 	if auto_rank: state.auto_rank = true
+	if income_version > 0: state.income_version = income_version
 	if campaign_choreography_version >= 4 and not signature.is_empty():
 		state.signature = signature
 	# Pre-choreography flights are intentionally version 0. Keep their exact
@@ -5646,6 +5662,7 @@ func restore(state: Dictionary) -> bool:
 	if not state.has("challenge"): challenge.clear()
 	if not state.has("mastery_events"): mastery_events = 0
 	if not state.has("auto_rank"): auto_rank = false
+	if not state.has("income_version"): income_version = 0
 	if not state.has("signature"):
 		signature.clear()
 	if not state.has("campaign_choreography_version"):

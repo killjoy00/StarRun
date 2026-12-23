@@ -2358,7 +2358,10 @@ func _draft_card(parent: Node, i: int) -> void:
 	var name_text := ("%d  " % (i + 1) if not _touch_first() else "") + (str(fused.name) if not fusion.is_empty() and not sim._new_build_decisions() else str(card.name))
 	var title := Kit.label(info, _reward_text(name_text), 19, Color.WHITE, true)
 	title.add_theme_font_override("font", Kit.font(0, 0.45))
-	Kit.label(info, str(fused.description) if not fusion.is_empty() and not sim._new_build_decisions() else _reward_text(str(card.description)), 16, Kit.TEXT, true)
+	var description := str(fused.description) if not fusion.is_empty() and not sim._new_build_decisions() else _reward_text(str(card.description))
+	if sim.earned_income() and id in ["salvage","scrap_converter"]:
+		description += " Up to %d base Cores per cast at the new rank." % (2+int(next_rank/3)+int(sim.synergy_active("salvager")))
+	Kit.label(info, description, 16, Kit.TEXT, true)
 	if sim.smuggler_draft_open and not banish_mode:
 		var why: String = _smuggler_fit(card, current, next_rank, fusion, swap_partner)
 		Kit.label(info, _reward_text(why), 15, Kit.CYAN, true)
@@ -3193,6 +3196,8 @@ func _show_results() -> void:
 		_rival_identity(body, sim.rival_record, "RIVAL BEATEN  ·  Trophy added.")
 	if not result_rival_news.is_empty() or sim.rival_outcome == "retired":
 		_ui_button(body, "Rivals", _show_rival_journal, "secondary", 48)
+	if sim.earned_income() and sim.difficulty == "normal" and sim.start_world == 1 and sim.stage_clears == 0 and sim.time < 90.0:
+		Kit.label(body,"The opening stipend builds over 90 seconds. Kills and banked rewards pay in full.",15,Kit.MUTED,true)
 	if not result_livery.is_empty():
 		_info_card(body,"Style earned",result_livery + " · Equip in Loadout → Style",Kit.CYAN)
 	if not result_unlocked.is_empty():
