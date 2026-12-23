@@ -132,8 +132,18 @@ func pages() -> void:
 	game.sim._spawn_boss()
 	game._show_boss_intro()
 	await check_page("boss")
+	game.services.write_atomic(game.Services.RUN,Sim.new(108,{},"wraith","hunter").snapshot())
+	game._show_menu()
+	await check_page("resume")
+	check(game.overlay.find_child("SelectedShipArt",true,false).ship_id=="wraith","Saved hull on title")
+	check(game.overlay.find_child("SelectedPilotPortrait",true,false).pilot_id=="hunter","Saved pilot on title")
+	check(game.overlay.find_children("*","Button",true,false).any(func(b): return b.text.begins_with("Resume") and not b.disabled),"Resume action")
+	game.services.delete_run()
+	game.profile.intro_status = "complete"
 	game._show_menu()
 	await check_page("menu")
+	check(game.overlay.find_child("SelectedShipArt",true,false).ship_id==game.profile.ship,"Restore selected hull")
+	check(game.overlay.find_children("*","Button",true,false).any(func(b): return b.text=="Launch" and not b.disabled),"Launch action")
 	game._loadout_tab("Style")
 	await check_page("styles")
 	game._clear_overlay()
@@ -198,6 +208,11 @@ func run() -> void:
 				game._process(0)
 				controls()
 				check(is_equal_approx(game.field.size.aspect(),540.0/960.0),"Aspect")
+				game.sim.effects = [{"kind":"explosion","p":Vector2(270,415),"life":0.42,"max_life":0.5,"born":0}]
+				game.profile.reduced = true
+				game._process(0)
+				check(game.world.position == Vector2.ZERO,"Calmer visuals prevent shake")
+				game.profile.reduced = false
 				await pages()
 				print("GEOMETRY ",dimensions," ",inset," ",game.field)
 	view.queue_free()

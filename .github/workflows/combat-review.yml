@@ -21,11 +21,28 @@ jobs:
           persist-credentials: false
       - run: tools/install-godot.sh
       - run: godot --headless --editor --import --quit
+      - uses: actions/checkout@v4
+        with:
+          ref: 85d3ebbd2980703576a9af33093dc8fb8a234c6e
+          path: original-combat
+          persist-credentials: false
+      - name: Capture the pre-upgrade control with the identical harness
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/starrun-visuals
+          mv original-combat "$RUNNER_TEMP/original-combat"
+          cp tests/flight_frames.gd "$RUNNER_TEMP/original-combat/tests/"
+          cd "$RUNNER_TEMP/original-combat"
+          godot --headless --editor --import --quit
+          log=/tmp/starrun-visuals/control.log
+          xvfb-run -a godot --audio-driver Dummy --script tests/flight_frames.gd -- --baseline |& tee "$log"
+          ! grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script' "$log" || exit 1
+          grep -q 'FRAME_FAILURES 0' "$log"
       - name: Hull, counter and render checks
         run: |
           set -euo pipefail
           mkdir -p /tmp/starrun-visuals
-          for test in regent_resolution ship_signatures tactical_windows flight_frames arsenal_frames; do
+          for test in regent_resolution ship_signatures tactical_windows flight_frames compare_flight arsenal_frames; do
             log="/tmp/starrun-visuals/$test.log"
             xvfb-run -a godot --audio-driver Dummy --script "tests/$test.gd" |& tee "$log"
             if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script' "$log"; then exit 1; fi

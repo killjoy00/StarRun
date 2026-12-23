@@ -51,11 +51,11 @@ func load_weapon(weapon: String, rank: int) -> void:
 		s.effects = [{"kind":weapon,"p":Vector2(270,500),"to":Vector2(270,350),"life":0.2,"max_life":0.3,"born":0}]
 	host.sim = s
 
-func mask(image: Image, empty: Image) -> int:
+func mask(image: Image, empty: Image, center := 270) -> int:
 	# Compare changed pixel occupancy. A simple tint swap cannot add rails.
 	var n := 0
 	for y in range(315,530):
-		for x in range(180,360):
+		for x in range(maxi(0,center-90),mini(540,center+90)):
 			if image.get_pixel(x,y) != empty.get_pixel(x,y):
 				n += 1
 	return n
@@ -66,12 +66,15 @@ func weapons() -> void:
 		load_weapon("pulse",1)
 		host.sim.shots.clear()
 		var empty := await frame()
+		var max_frames := {}
 		for weapon in ["pulse","seeker","arc","lance"]:
 			var counts := []
 			for rank in [1,5,10]:
 				load_weapon(weapon,rank)
 				var image := await frame("%s-%d-%s"%[weapon,rank,reduced])
 				counts.append(mask(image,empty))
+				if rank == 10:
+					max_frames[weapon] = image
 			print("TIER_MASK ",weapon," ",reduced," ",counts)
 			check(counts[0]>0 and counts[1]>counts[0] and counts[2]>counts[1],"Tier geometry "+weapon)
 			load_weapon(weapon,4)
@@ -82,11 +85,13 @@ func weapons() -> void:
 				load_weapon(weapon,10)
 				host.sim.weapon_evolutions[weapon] = evolution.id
 				check(Art.MARKS.has(evolution.id) and host.sim.evolution_id(weapon)==evolution.id,"Mapped "+evolution.id)
-				await frame("%s-%s"%[evolution.id,reduced])
+				var marked := await frame("%s-%s"%[evolution.id,reduced])
+				check(mask(marked,max_frames[weapon])>5,"Visible evolution "+evolution.id)
 		for mut in Catalog.MUTATIONS:
 			load_weapon(mut.requires,10)
 			check(Art.MARKS.has(mut.id) and host.sim._install_mutation(mut.id),"Mapped "+mut.id)
-			await frame("%s-%s"%[mut.id,reduced])
+			var marked := await frame("%s-%s"%[mut.id,reduced])
+			check(mask(marked,max_frames[mut.requires])>5,"Visible mutation "+mut.id)
 		for fusion in host.sim.content.fusions:
 			var s := Sim.new(119)
 			host.sim = s
@@ -136,6 +141,39 @@ func bosses() -> void:
 			check(s.stage_transition_queued and resumed.restore(snapshot) and resumed.snapshot()==snapshot and snapshot==s.snapshot(),"Ceremony has no state changes "+prefix)
 			check(resumed.payout()==s.payout(),"No replay payout")
 	host.mode = "playing"
+
+func saturation() -> void:
+	for mode in ["full","low","reduced"]:
+		host.mode = "playing"
+		host.profile = {"reduced":mode=="reduced"}
+		field.detail = 0 if mode=="low" else 2
+		var s := Sim.new(314)
+		host.sim = s
+		var x := roundi(s.ship_position(1.8).x)
+		s.charges = [{"x":x,"duration":1.8,"remaining":1.8}]
+		s.bullets = [{"kind":"chaff","p":Vector2(x,425),"v":Vector2.DOWN}]
+		var clean := await frame("warning-clear-"+mode)
+		for i in range(100):
+			var pos := Vector2(x+(i%5-2)*14,420 if i%2 else 672)
+			s.shots.append({"weapon":"seeker","v":Vector2.UP*650,"p":pos})
+			s.effects.append({"kind":"explosion","victim":"sniper","p":pos,"born":i,"life":0.2,"max_life":0.5})
+		var busy := await frame("warning-dense-"+mode)
+		print("PEAK ",mode," ",field.used)
+		for k in Field.CAPS:
+			var cap: int = Field.CAPS[k] if mode=="full" else (36 if k=="particles" else 0)
+			check(field.used.get(k,0)==cap,"Reach exact "+mode+" "+k+" cap")
+		for region in [Rect2i(x-3,422,6,6),Rect2i(x-47,659,95,26),Rect2i(x-34,421,2,9),Rect2i(x+32,421,2,9)]:
+			var same := 0
+			var bright := 0
+			for y in range(region.position.y,region.end.y):
+				for u in range(region.position.x,region.end.x):
+					var px := busy.get_pixel(u,y)
+					if px == clean.get_pixel(u,y):
+						same += 1
+					if px.r>0.8:
+						bright += 1
+			check(same>=region.get_area()*0.95 and bright>=8,"Protected threat pixels "+str(region)+" "+str([same,bright]))
+		check(mask(busy,clean,x)>120,"Nonempty saturation scene")
 
 func stress() -> void:
 	var reference := {}
@@ -197,6 +235,7 @@ func run() -> void:
 	check(field.detail==2,"Restore full")
 	await weapons()
 	await bosses()
+	await saturation()
 	await stress()
 	view.queue_free()
 	await process_frame
