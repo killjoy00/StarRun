@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://c1e8mocwccrwk"
-path="res://.godot/imported/ready-mend.wav-95d74b4f5abfaa8212b650e2bb0a34fa.sample"
+uid="uid://cxr4qfoc5j82e"
+path="res://.godot/imported/beamfire.wav-844e42271f2ae8a44a9c1fb425e5820a.sample"
 
 [deps]
 
-source_file="res://assets/audio/ready-mend.wav"
-dest_files=["res://.godot/imported/ready-mend.wav-95d74b4f5abfaa8212b650e2bb0a34fa.sample"]
+source_file="res://assets/audio/beamfire.wav"
+dest_files=["res://.godot/imported/beamfire.wav-844e42271f2ae8a44a9c1fb425e5820a.sample"]
 
 [params]
 

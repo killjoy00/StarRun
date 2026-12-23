@@ -23,13 +23,49 @@ The material illustrations are combined with programmatic parallax, asteroids, e
 
 ## Original audio
 
-`tools/compose_audio.py` creates the committed assets in `assets/audio/` using mathematical synthesis, filtered noise and original musical patterns; it uses no recorded samples or third-party music. It requires numpy, scipy and ffmpeg only when regenerating the assets, not when running or building the game.
+Seven music loops and 21 effects, first made for the Roblox version of Star/Run. They are generated from code, with no recorded samples or third-party music. The generators are `games/star-run/audio/music.py` and `games/star-run/audio/synth.py` in [killjoy00/robloxdev](https://github.com/killjoy00/robloxdev). They write 48 kHz WAV files; the music here is those files encoded to Ogg Vorbis.
 
-- Two 112 BPM, sixteen-bar stereo arrangements: restrained cruise and driving boss combat. Crossfade on the Harvester's arrival.
-- Synth bass, chord pads, stereo arpeggios, kick/snare/hat percussion and a boss lead with fills; dotted-eighth stereo delay.
-- Engine loop, plasma shots, missile launch, layered explosions, shield activation/break, Nova bass shockwave, hull impact, rising charge warning, low-hull cue, upgrade, launch and outcome sounds.
-- Distinct Aegis/Nova ready motifs; lower music level during heavy telegraphs; independent effects and music toggles.
-- Headless verification imports assets but does not start audio-device playback.
+`engine.ogg` is still the original loop from `tools/compose_audio.py`. Do not run that script or `tools/ability_audio.py` in place: they write the previous set over the new files.
+
+### Music
+
+| File | Plays in | BPM | Length |
+| --- | --- | --- | --- |
+| `score-starport.ogg` | Title screen, Hangar and the other menus | 98 | 58.8 s |
+| `score-cruise.ogg` | World 1, Debris Belt | 140 | 54.9 s |
+| `score-ion.ogg` | World 2, Ion Storm | 128 | 52.5 s |
+| `score-foundry.ogg` | World 3, Solar Foundry | 112 | 51.4 s |
+| `score-citadel.ogg` | World 4, Void Citadel | 152 | 50.5 s |
+| `score-boss.ogg` | Every boss, including the Last Custodian | 140 | 54.9 s |
+| `score-archive.ogg` | Silent Archive | 92 | 52.2 s |
+
+- Endless repeats the four world tracks in order, like its backdrops.
+- Tracks crossfade over 1.5 seconds. `cruise` and `boss` share a tempo and length, so either one picks up at the other's position.
+- Two players share all seven tracks. A track loads in the background when it is needed and is released once it has faded out, so at most two are in memory.
+- Music drops 6 dB while a beam charges, and sits lower on draft, pause and result screens.
+
+### Effects
+
+Files keep the names the game already used. Four have a different name in the generators: `aegis` is `shield`, `shield-break` is `impact`, `boss-explosion` is `bossexplosion` and `low-hull` is `lowhull`.
+
+- `ready` is one cue for every ability. Abilities that recharge together play it once.
+- `arc` plays for lightning weapon shots.
+- `beamfire` plays when a charged beam goes off, quieter when the beam was never aimed at the ship.
+- The beam charge-up stops when its beam fires, is interrupted or no longer points at the ship.
+- Abilities without a recording keep their synthesized cast cues. The short Silent Archive cues are also still synthesized.
+- Pulse, seeker, lightning, explosion and hit sounds use at most four voices each. When all 14 voices are busy, an alert or ability takes one from them.
+
+### Levels
+
+`LEVELS` in `scripts/sound.gd` holds one correction per file, measured as the loudness difference between the new file and the one it replaced. The dB values at each call are unchanged. These were chosen instead, because there was no useful match:
+
+- `barrage` follows the other ability cues. The old recording was about 7 dB quieter than the rest.
+- `arc` sits level with seeker shots, and `beamfire` level with the charge-up.
+- Menu music plays at -24 dB. The old value of -28 dB was for battle music reused behind menus.
+
+### Checks
+
+`tests/sound_checks.gd` runs inside the UI suite, using the real mixer on Godot's dummy audio driver. It covers track choice, crossfades, the cruise and boss position match, releasing old tracks, both sound switches, the beam charge-up and voice limits.
 
 Use listening, performance and mobile interruption checks as applicable. Report real-device frame time, heat and memory only when measured; they are not a separate release sign-off. The source retains the automated simulation, course continuity, checkpoint and responsive-layout checks.
 
