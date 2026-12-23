@@ -175,6 +175,27 @@ func saturation() -> void:
 			check(same>=region.get_area()*0.95 and bright>=8,"Protected threat pixels "+str(region)+" "+str([same,bright]))
 		check(mask(busy,clean,x)>120,"Nonempty saturation scene")
 
+func liveries() -> void:
+	field.detail = 2
+	for id in Styles.ITEMS:
+		var s := Sim.new(699,{},id)
+		var plain := Sim.new(699,{},id)
+		host.sim = s
+		host.mode = "stage_clear" if Styles.ITEMS[id][2]=="victory" else "playing"
+		host.profile = {"reduced":false}
+		var before := await frame("stock-"+id)
+		check(Styles.award(host.profile,id,"flight") and Styles.toggle(host.profile,id),"Equip "+id)
+		var after := await frame("earned-"+id)
+		check(before.get_data()!=after.get_data(),"Rendered style "+id)
+		for i in range(180):
+			if i == 30:
+				s.activate(s.active_slots[0])
+				plain.activate(plain.active_slots[0])
+			s.step()
+			plain.step()
+		check(s.snapshot()==plain.snapshot(),"Equipped gameplay and RNG "+id)
+	host.mode = "playing"
+
 func stress() -> void:
 	var reference := {}
 	for mode in ["full","low","reduced","disabled"]:
@@ -233,6 +254,7 @@ func run() -> void:
 	for i in range(380):
 		field.sample_frame(1.0/60)
 	check(field.detail==2,"Restore full")
+	await liveries()
 	await weapons()
 	await bosses()
 	await saturation()
