@@ -1,9 +1,10 @@
 extends SceneTree
 ## Layout fuzz: real drafts (3- and 4-card, mutations, recovery, fusion and
 ## evolution choices), every Hangar tab and every loadout tab, at several
-## phone widths. Fails if any visible control or unwrapped label leaves the
+## phone widths. Fails if any visible control or label leaves the
 ## screen horizontally. Run with:
 ## xvfb-run -a godot --path . --audio-driver Dummy --script tests/layout_fuzz.gd
+const Bounds = preload("res://tests/text_bounds.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Main = preload("res://scripts/main.gd")
 const Catalog = preload("res://scripts/catalog.gd")
@@ -43,9 +44,8 @@ func _scan(scene: Node, label: String) -> void:
 			continue
 		var rect := control.get_global_rect()
 		var overflow := false
-		if control is Label:
-			var text_label := control as Label
-			overflow = text_label.autowrap_mode == TextServer.AUTOWRAP_OFF and not text_label.clip_text and text_label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING and text_label.get_minimum_size().x > text_label.size.x + 2.0
+		if control is Label or control is Button:
+			overflow = not Bounds.fits(control)
 		if rect.position.x < -2.0 or rect.end.x > width + 2.0 or overflow:
 			failures += 1
 			push_error("OFFSCREEN %s: %s x=%.0f..%.0f of %.0f%s \"%s\"" % [label, str(scene.get_path_to(control)), rect.position.x, rect.end.x, width, " (text wider than its box)" if overflow else "", str(control.get("text")) if control.get("text") != null else ""])

@@ -2850,7 +2850,10 @@ func _show_merchant_signal() -> void:
 	Kit.label(view.body, "A trader is offering rare gear. Every deal has a cost. The game is paused while you decide.", 16, Kit.TEXT, true)
 	Kit.label(view.body, "Answer, or ignore them and keep flying.", 15, Kit.MUTED, true)
 	_ui_button(view.bottom, "Save and quit to title", _show_menu, "ghost", 44)
-	_focus(_ui_button(reading_footer, "Hail freighter", _merchant_hail, "primary", 58, true))
+	var hail := _ui_button(reading_footer, "Hail freighter", _merchant_hail, "primary", 58, true)
+	if get_viewport_rect().size.x < 360:
+		hail.add_theme_font_size_override("font_size",16)
+	_focus(hail)
 	_ui_button(reading_footer, "Ignore signal", _merchant_leave, "secondary", 58, true)
 	sound.play("warning")
 

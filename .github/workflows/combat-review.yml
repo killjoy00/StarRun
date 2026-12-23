@@ -5,6 +5,7 @@ on:
       - 'scripts/**'
       - 'data/**'
       - 'tests/**'
+      - 'tools/test_livery_restart.sh'
       - '.github/workflows/combat-review.yml'
 permissions:
   contents: read
@@ -31,7 +32,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/starrun-visuals
           mv original-combat "$RUNNER_TEMP/original-combat"
-          cp tests/flight_frames.gd "$RUNNER_TEMP/original-combat/tests/"
+          cp tests/flight_frames.gd tests/text_bounds.gd "$RUNNER_TEMP/original-combat/tests/"
           cd "$RUNNER_TEMP/original-combat"
           godot --headless --editor --import --quit
           log=/tmp/starrun-visuals/control.log
@@ -42,9 +43,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/starrun-visuals
-          for test in regent_resolution ship_signatures tactical_windows flight_frames compare_flight arsenal_frames; do
+          bash tools/test_livery_restart.sh |& tee /tmp/starrun-visuals/restart.log
+          for test in regent_resolution ship_signatures tactical_windows live_windows flight_frames compare_flight arsenal_frames; do
             log="/tmp/starrun-visuals/$test.log"
-            xvfb-run -a godot --audio-driver Dummy --script "tests/$test.gd" |& tee "$log"
+            xvfb-run -a godot --max-fps 60 --audio-driver Dummy --script "tests/$test.gd" |& tee "$log"
             if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script' "$log"; then exit 1; fi
             grep -q '_FAILURES 0' "$log"
           done

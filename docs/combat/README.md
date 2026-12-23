@@ -17,6 +17,7 @@ Read-only comparison through [f333ebe](https://github.com/killjoy00/robloxdev/tr
 | [166](https://github.com/killjoy00/robloxdev/pull/166) closed unmerged | Persistent Launch button | Verify access and show the saved hull and pilot on Resume | No duplicate start prompt. |
 | [167](https://github.com/killjoy00/robloxdev/pull/167) merged | Fixed portrait field, four ability positions | Edge scenery, short header, compact controls, empty positions hidden, simpler labels, distinctive environments | Retain existing formation spacing. Roblox's 3D separation solver would move emitters and collision geometry. |
 | [168](https://github.com/killjoy00/robloxdev/pull/168) merged | Vector upgrade icons, Fly again, atomic local storage | Successful saves reset periodic work. Delay automatic writes during threatening beams and Archive prompts. | Explicit saves remain immediate. No server save queue or remote dependency. |
+| [169](https://github.com/killjoy00/robloxdev/pull/169) open at e5ee03a | Automatic flight and aim, existing music and sound cues | Keep steering and aiming automatic with separate manual abilities | Roblox-specific audio assets and client playback changes stay in Roblox. |
 
 Weekly challenges, career tuning, extended mastery and gauntlet remain in [108](https://github.com/killjoy00/StarRun/issues/108).
 
@@ -46,9 +47,11 @@ Each weapon comparison uses one round or one discharge against an empty frame wi
 | Weapon | Full 1 / 5 / 10 | Reduced 1 / 5 / 10 | Geometry |
 |---|---:|---:|---|
 | Pulse | 200 / 390 / 616 | 114 / 278 / 400 | Core, twin rails, moving ring |
-| Seeker | 316 / 540 / 814 | 142 / 310 / 490 | Fins, side boosters, swept tips |
+| Seeker | 330 / 554 / 818 | 156 / 324 / 494 | Fins, side boosters, swept tips |
 | Arc | 1,116 / 1,945 / 2,224 | 1,111 / 1,869 / 2,168 | Bolt, forks, secondary branches |
 | Lance | 3,040 / 3,648 / 4,424 | 912 / 2,432 / 3,104 | Charged core, rails, moving crossbars |
+
+Seeker's booster accelerates over the first 96 units from the launch rail. Its guidance tip remains at the authoritative collision coordinate. This changes presentation only. In the reduced-effects launch sample, fin rows at 16, 32, 48 and 96 units were 757, 744, 726 and 666. The first two equal travel intervals moved the fins by 13 then 18 pixels. The white tip accounts for the updated Seeker tier masks.
 
 The immediate-mode decoration budget per frame is 180 impact particles, 36 fragments, 64 shot trails and 3 local flashes. Medium uses half with one flash. Low and reduced use 36 particles and zero of the other three. Telegraphs and live projectile cores are independent of that budget. The density fixture overlaps 100 Seekers and 100 explosions with a live lane and chaff. The endurance fixture steps a high-health Regent for 3,600 ticks per mode, adds 18 explosions each second and compares complete snapshots including RNG.
 
@@ -63,7 +66,18 @@ The [red test](https://github.com/killjoy00/StarRun/commit/fc46ee84f15251e8da99c
 | 2× | 0.90 s | 1.80 s |
 | 3× | 0.60 s | 1.80 s |
 
-These are 60 Hz frame counts with a 200 ms entry backlog, not measured human reaction times. The controller retains the selected rate, drops fast-forward debt on entry and returns after the last threat. Safe lanes alone never slow flight.
+These are 60 Hz frame counts with a 200 ms entry backlog. The controller retains the selected rate, drops fast-forward debt on entry and returns after the last threat. Safe lanes alone never slow flight.
+
+A separate monotonic-clock run uses engine-driven processing at up to 60 FPS. The clock starts at the first completed draw with a genuine threat, verifies countdown and both lane boundaries in the image and checks the defense button. It stops on the process callback resolving the beam. Software rendering load varies. The acceptance floor is 0.8 seconds per case. Values below are a local run in seconds, rounded to milliseconds.
+
+| Source | 0.5× | 1× | 2× | 3× |
+|---|---:|---:|---:|---:|
+| Harvester | 3.605 | 1.705 | 1.836 | 1.714 |
+| Storm Carrier | 3.794 | 2.081 | 2.161 | 1.853 |
+| Crucible Engine | 3.641 | 1.910 | 1.841 | 1.812 |
+| Void Regent | 3.734 | 1.811 | 1.807 | 1.744 |
+| Sniper | 3.573 | 1.861 | 1.896 | 1.991 |
+| Void Lancer | 4.319 | 2.428 | 2.161 | 2.010 |
 
 | Boss | Tested response | Additional outcome |
 |---|---|---|
@@ -84,9 +98,9 @@ Numbers refer to the four sets of completion criteria. Test names refer to scrip
 | 1.2 | `controls()` excludes ordinary controls by rectangle intersection. The table excludes scenery and separately deducts the XP strip. |
 | 1.3 | `flight_frames.gd` aspect and transform checks, dimensions above. |
 | 1.4 | All six requested canvases at top/bottom 14/14 and 59/34 in `flight_frames.gd`. |
-| 1.5 | `controls()`, `check_page()`, `layout_fuzz.gd`, `ui_smoke.gd` and `touch_and_safe_area.gd` check fit, reachability, scrolling and collisions. |
+| 1.5 | `controls()`, `check_page()`, `layout_fuzz.gd`, `ui_smoke.gd` and `touch_and_safe_area.gd` check fit, reachability, scrolling and collisions. Shared text measurements include wrapped, clipped and ellipsized content and button padding. Two intentionally undersized labels verify detection. |
 | 1.6 | Active control and page button bounds ≥44 points on each axis. |
-| 1.7 | Slot counts 1–4, anchor stability, cooldown, Shieldstorm, pause, tutorial, signal, merchant, boss, menu, saved portrait, launch, resume and styles in `flight_frames.gd`. |
+| 1.7 | Slot counts 1–4, anchor stability, cooldown, Shieldstorm, pause, tutorial, signal, merchant, boss, menu, saved portrait, launch, resume and styles in `flight_frames.gd`. One press and release at each title action must start the expected flight. The First Flight Aegis popup is included. |
 | 1.8 | `base/` and `current/` artifacts each contain seven hulls and five world captures. |
 | 1.9 | `render()` checks corners and projected coordinates. `compare_flight.gd` checks on-screen boundaries and brightness. `regent_resolution.gd` resolves collisions. |
 | 1.10 | `arsenal_frames.gd` slow and fast sequences, same inputs and complete snapshots with RNG in four modes. |
@@ -102,10 +116,10 @@ Numbers refer to the four sets of completion criteria. Test names refer to scrip
 | 2.10 | `playfield.gd` CAPS and exact saturation counts for full, reduced and low detail. |
 | 2.11 | `stress()` checks 60 seconds per mode, live event bound and expiry. |
 | 2.12 | `flight_frames.gd` checks zero shake with reduced effects. `saturation()` requires zero flashes. |
-| 2.13 | `stress()` compares complete states and RNG to full effects, including disabled mode. |
+| 2.13 | `stress()` compares complete states and RNG to full effects, including a detached renderer with no visual callbacks. |
 | 2.14 | `bosses()` checks queued transition, unmodified snapshot, restoration and payout. `meta_progress.gd` checks settlement receipts. |
 | 3.1 | Seven distinct signatures in `simulation.gd`, exercised by `ship_signatures.gd`. |
-| 3.2 | Per-hull trigger, cap or cadence, upgrade input and signature event checks plus `arsenal_art.gd` SIGNS. |
+| 3.2 | Per-hull trigger and limit tests plus `arsenal_frames.gd` comparing two upgrade levels and subtracting frames with only the signature removed. Both full and reduced caption regions must change by >60 pixels. |
 | 3.3 | The same ability fixtures run across all seven hulls and require hull-exclusive outcomes. |
 | 3.4 | Swarm, single target, death, checkpoint and module tests span `ship_signatures.gd`, `regent_resolution.gd`, `arsenal_frames.gd` and natural campaigns. |
 | 3.5 | Four unique locks before and after emitter and ordnance loss. `run.gd` retains the legacy single-tube assertion. |
@@ -116,7 +130,7 @@ Numbers refer to the four sets of completion criteria. Test names refer to scrip
 | 3.10 | Parser checks Normal, Standard artifact, Rookie, adaptive routing, baseline drafts, timed casts, unique seeds and identical pair keys. |
 | 3.11 | `review_worlds` flags shifts ≥10 percentage points in either direction, with independent follow-up results and analysis below. |
 | 3.12 | Repository Difficulty experiment, unchanged config and targets. |
-| 3.13 | `tactical_windows.gd` collection fixture earns, equips, removes, re-equips and reloads each style. |
+| 3.13 | `tactical_windows.gd` collection fixture earns, equips, removes, re-equips and reloads each style. `tools/test_livery_restart.sh` also runs four separate processes on a temporary profile with real atomic saves, purchase retention and retry protection. |
 | 3.14 | Duplicate receipts, legacy purchases and unlocks in `collection()`. `liveries()` compares images and simulates identical inputs for each hull. |
 | 3.15 | `catalog.gd` descriptions feed Loadout and Codex. `ui_smoke.gd` and `flight_frames.gd` navigate the UI. |
 | 4.1 | Red test commit linked above precedes the v4 implementation. |
@@ -125,12 +139,12 @@ Numbers refer to the four sets of completion criteria. Test names refer to scrip
 | 4.4 | Left, center and right course samples on Normal, Hard and Insane. |
 | 4.5 | `resolve()` measures hull plus shield loss, Aegis prevention and source cancellation. |
 | 4.6 | `threatens()`, `counter_ready()`, `tactical_windows.gd` and `warning_window_audit.gd` distinguish actual danger, safe passes and unavailable responses. |
-| 4.7 | `REAL_WINDOW` logs four speeds for each campaign boss, sniper and Void Lancer. |
-| 4.8 | Render fence before timing, ≥48 frames at 60 Hz, uncapped comparison and all-difficulty audit. |
+| 4.7 | `FIXED_WINDOW` and `WALL_WINDOW` log four speeds for each campaign boss, sniper and Void Lancer. |
+| 4.8 | Fixed-step threshold of 48 frames at 60 Hz plus 24 measured wall-clock windows in `live_windows.gd`. The difficulty audit runs separately. |
 | 4.9 | Overlapping offset impacts, remaining safe flank, interruption, pause, restore and speed selection in `tactical_windows.gd`. |
 | 4.10 | Effective rate ≤ selected speed including 0.5×. |
 | 4.11 | `intro_scripted` exclusion and `first_flight.gd` scripted encounter branches. |
-| 4.12 | `counters()` exercises five scenarios for each of four bosses. |
+| 4.12 | `counters()` exercises five scenarios for each of four bosses with real recovery ticks and a comparison of boss and module HP loss during and after the +15% window. |
 | 4.13 | Payout and recovery assertions, phase and campaign checks, independent checkpoint branches. |
 | 4.14 | `first_flight.gd`, `meta_progress.gd`, Archive frozen gates and natural Archive runs. |
 
@@ -196,11 +210,21 @@ At 20 starts a two-flight difference is ten points. The following pooled counts 
 - **Kestrel.** Empty World 1 moved from 19 → 22. The first high bonus produced 18/20 p32 wins. Tuning the sixth volley restored the primary 13/20. Pooled mid-budget World 3 moved from 30 → 34 and wins from 26 → 30. Maximum wins were 39 → 36, with four newly lost runs all ending before a boss.
 - **Bulwark.** The initial three-flight empty deficit reversed in the follow-up, yielding 37 → 37 World 1 clears. Two original control attempts (1158436 and 1237626) hit the 540-second Harvester limit. They count as uncleared, are identified separately from deaths and remain in the denominator. No upgraded attempt timed out. Pooled p32 clears were 26 → 27, 24 → 23 and 17 → 17 in Worlds 2–4. Maximum World 3 rose 36 → 40 and campaign wins moved 33 → 31.
 - **Wraith.** Empty World 1 increased 12 → 32. Split targeting improves swarm coverage without empty campaign wins. Mid-budget World 2 moved 36 → 39 and campaign wins 20 → 21. The primary maximum deficits of four World 3 clears and three wins narrowed to three clears and one win over 40. All eight newly lost paired wins ended in waves before boss arrival, with seven compensating wins. The follow-up did not reproduce the original campaign decline.
-- **Arcwing.** The original return setting failed the existing required Archive route on seed 825838 before reaching World 4. The 20% / 60% revision cleared all four worlds and won both Archive branches without changing the test. Maximum wins were unchanged in the first 20 but fell 35 → 31 across 40. Six newly lost paired wins ended during waves, five in World 4 and one in World 3. Two earlier losses turned into wins. Treat this as a balance uncertainty. See the PR for the additional independent sample.
+- **Arcwing.** The original return setting failed the existing required Archive route on seed 825838 before reaching World 4. The 20% / 60% revision cleared all four worlds and won both Archive branches without changing the test. Maximum wins were unchanged in the first 20 but fell 35 → 31 across 40. Six newly lost paired wins ended during waves, five in World 4 and one in World 3. Two earlier losses turned into wins. Treat this as a balance uncertainty. Additional offsets 60–79 gave 16 → 17 wins, for 51 → 48 across 60 (−5 percentage points). These extra 20 pairs are separate from the 740 pairs in the two CSVs.
 - **Haven.** Maximum World 3 moved from 33 → 35 and wins from 24 → 27. Interception is restricted to small shots, with a drone-count cooldown.
 - **Lancer.** The two-flight empty World 1 increase reversed in the next 20. The pooled result was 22 → 21, with no empty campaign wins.
 
 The selected natural Archive cohorts produced 62 qualifying gates in 84 starts. All 62 won under both tested policies, with 84 successful phase/restore fixtures, zero faults and zero timeouts. The other 22 starts did not reach the gate. The separate frozen-gate smoke suite tests known checkpoints independently of qualification.
+
+## Verification follow-up after PR 109
+
+Starting revision `ccf3d65dc83c053faf7672f0c759ea3525804aea`. The original index mapped all 53 criteria but several checks used indirect evidence. This pass added the tests above. No combat rule, collision path, save format or balance parameter changed. The previous campaign studies therefore apply to the same simulation.
+
+- Measuring untrimmed text against padded bounds exposed “Hail freighter” at 320 points. Its compact font now fits at both tested insets. The layout suite samples specific English screens, not arbitrary user text or every possible saved state.
+- Two Vanguard events can share a frame. The renderer now displays the newest cue once. Locally, changed caption pixels in both effects settings ranged from 339 to 670 across the seven hulls. A launch test exposed an indistinct tip at booster convergence. The tip remains lit throughout flight.
+- The initial live-clock harness left the menu over the field. The pixel checks rejected it. Using the actual flight-start path cleared the overlay. The damage harness initially looked only at core HP, missing automatically targeted vents and pylons. It now counts actual damage across both. Recovery is checked before and during any new attack.
+- Two earlier Arcwing CI failures preceded the 60% cap correction. The baseline Wraith assertion remains on legacy rules with the split volley checked separately on current rules. The duplicate control launch is excluded and historical timeouts remain losses. A report CSV initially caused an import crash. The report directory is excluded from game imports.
+- No physical device, emulator, simulator, manual visual assessment or human reaction testing. The pixel tests establish visibility and geometry on the automated renderer. They cannot establish subjective quality or hardware performance.
 
 ## Integration
 
