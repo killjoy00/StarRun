@@ -25,17 +25,29 @@ static func mark(c: CanvasItem, p: Vector2, id: String, t: float) -> void:
 		var axis := Vector2.from_angle(t+TAU*i/rays)
 		c.draw_line(p+axis*radius,p+axis.rotated(0.28)*(radius+4),color,1.8,true)
 
-static func round_art(c: CanvasItem, shot: Dictionary, rank: int, clock: float, trail: bool, tint: Color) -> void:
+# The guidance tip stays on the hit coordinate. The booster launches
+# from rest relative to the rail and smoothly catches the tip at 96 units.
+# No shot fields or velocity changes, including on restored flights.
+static func booster_lag(travel: float) -> float:
+	var t := clampf(travel/96.0,0.0,1.0)
+	return 96.0*t*(1.0-t)*(1.0-t)
+
+static func round_art(c: CanvasItem, shot: Dictionary, rank: int, clock: float, trail: bool, tint: Color, travel := 96.0) -> void:
 	var level := tier(rank)
 	var axis: Vector2 = shot.v.normalized()
 	var p: Vector2 = shot.p
 	var n := axis.orthogonal()
 	var pulse: bool = shot.weapon == "pulse"
+	if not pulse:
+		p -= axis*booster_lag(travel)
+		if travel < 96.0:
+			c.draw_line(p,shot.p,tint,2,true)
+		c.draw_circle(shot.p,2.5,Color.WHITE)
 	var wave := sin(clock*15 + p.y*0.025)
 	var reach := 13 + level * 4
 	var tail := p-axis*reach
 	if trail:
-		var ramp := clampf((790.0-p.y)/260.0,0.0,1.0)
+		var ramp := clampf(travel/96.0,0.0,1.0)
 		var exhaust := 12.0+level*7+(22*ramp*ramp if not pulse else 0.0)
 		c.draw_colored_polygon(PackedVector2Array([tail-n*4,tail-axis*(exhaust+wave*5),tail+n*4]),Color(tint,0.55))
 		c.draw_line(tail,tail-axis*exhaust*0.65,Color(Color.WHITE,0.72),1.8,true)

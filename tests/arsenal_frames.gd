@@ -196,6 +196,110 @@ func liveries() -> void:
 		check(s.snapshot()==plain.snapshot(),"Equipped gameplay and RNG "+id)
 	host.mode = "playing"
 
+func trigger(id: String, rank: int) -> RefCounted:
+	var s := Sim.new(119,{},id)
+	s._add_enemy("drone",Vector2(270,310))
+	s.enemies[0].hp = 5000
+	s.enemies[0].max_hp = 5000
+	for weapon in ["pulse","seeker","lance","arc"]:
+		s.upgrades[weapon] = 0
+	var ability: String = {"vanguard":"aegis","kestrel":"overdrive","bulwark":"deflector","lancer":"prism"}.get(id,"")
+	if not ability.is_empty():
+		s.active_slots = [ability]
+		s.upgrades[ability] = rank
+		if id in ["bulwark","lancer"]:
+			s.upgrades.lance = rank if id=="lancer" else 0
+			s.bullets = [{"p":s.ship_position(),"v":Vector2.DOWN,"damage":160.0,"kind":"chaff"}]
+		check(s.activate(ability),"Signature cast "+id)
+	match id:
+		"vanguard","kestrel":
+			s.upgrades.pulse = 1
+			if id=="vanguard":
+				s._hit(10,"heavy","boss")
+			for i in (6 if id=="kestrel" else 1):
+				s.pulse_timer = 0
+				s._update_weapons()
+		"wraith","arcwing":
+			s.upgrades["arc" if id=="arcwing" else "seeker"] = rank
+			s._update_weapons()
+		"haven":
+			s.upgrades.mend = 1
+			s.upgrades.guard_drones = int(rank>1)
+			s.bullets = [{"p":s.ship_position(),"damage":5.0,"kind":"chaff"}]
+			s._hive_screen(s.hive_count())
+	return s
+
+func signatures() -> void:
+	field.detail = 2
+	for id in Art.SIGNS:
+		var base := trigger(id,1)
+		var s := trigger(id,5)
+		match id:
+			"vanguard","kestrel","bulwark":
+				check(s.shots.back().damage>base.shots.back().damage,"Volley rank "+id)
+			"wraith":
+				check(s.shots.size()==3 and base.shots.size()==2,"Single target extra tube")
+			"arcwing":
+				check(s.damage_dealt.return_arc>base.damage_dealt.return_arc,"Spare jumps scale")
+			"lancer":
+				check(s.damage_dealt.reversal>base.damage_dealt.reversal,"Pierce scales")
+			"haven":
+				check(s.signature.screen<base.signature.screen,"Drone recharge improves")
+		host.sim = s
+		var cues: Array = s.effects.filter(func(e): return e.kind=="signature")
+		check(cues.size()==(2 if id=="vanguard" else 1) and cues.all(func(e): return e.hull==id),"Signature "+id)
+		if cues.is_empty():
+			continue
+		var p: Vector2 = cues[0].p
+		var center := Vector2i(clampi(roundi(p.x),80,460),clampi(roundi(p.y)-62,136,850))
+		for reduced in [false,true]:
+			host.profile = {"reduced":reduced}
+			var with_cue := await frame("signature-%s-%s"%[id,reduced])
+			for cue in cues:
+				s.effects.erase(cue)
+			if cues.size()>1:
+				s.effects.append(cues.back())
+				var single := await frame()
+				check(single.get_data()==with_cue.get_data(),"Simultaneous cues render once")
+				s.effects.erase(cues.back())
+			var plain := await frame()
+			s.effects.append_array(cues)
+			var count := 0
+			for x in range(center.x-80,center.x+80):
+				for y in range(center.y-20,center.y+2):
+					if with_cue.get_pixel(x,y)!=plain.get_pixel(x,y):
+						count += 1
+			check(count>60,"Visible signature text "+id)
+			print("SIGNATURE_PIXELS ",id," ",reduced," ",count)
+
+func acceleration() -> void:
+	# Equal intervals at 650 units/sec. Track the outer fins independently
+	# from the fixed guidance tip and the exhaust.
+	load_weapon("seeker",5)
+	var s: RefCounted = host.sim
+	var rail: Vector2 = s.ship_position()+Vector2(0,-34).rotated(clampf(s.ship_velocity().x*0.004,-0.32,0.32))
+	var shot: Dictionary = s.shots.pop_back()
+	host.profile = {"reduced":true}
+	var plain := await frame()
+	s.shots.append(shot)
+	var fins := []
+	for travel in [16,32,48,96]:
+		shot.p = rail+Vector2.UP*travel
+		var state: Dictionary = s.snapshot()
+		var image := await frame("seeker-launch-%d"%travel)
+		check(s.snapshot()==state,"Render preserves guidance")
+		var x := roundi(rail.x)+6
+		var y := floori(shot.p.y)
+		var first := -1
+		for row in range(y,y+40):
+			if image.get_pixel(x,row)!=plain.get_pixel(x,row):
+				first = row
+				break
+		check(first>=y and image.get_pixel(roundi(rail.x),y+1)!=plain.get_pixel(roundi(rail.x),y+1),"Guidance and booster visible "+str(travel))
+		fins.append(first)
+	print("BOOSTER_ROWS ",fins)
+	check(fins[0]>fins[1] and fins[1]-fins[2]>fins[0]-fins[1] and absf(fins[3]-rail.y+96-7)<3,"Accelerating booster and final alignment")
+
 func stress() -> void:
 	var reference := {}
 	for mode in ["full","low","reduced","disabled"]:
@@ -206,7 +310,11 @@ func stress() -> void:
 			Styles.award(host.profile,s.ship_id,"fixture")
 			Styles.toggle(host.profile,s.ship_id)
 		field.detail = 0 if mode=="low" else 2
-		field.effects_enabled = mode!="disabled"
+		if mode=="disabled":
+			# No renderer in this control. No particles, weapon art, banners
+			# or cached feedback can execute, even outside the FX pass.
+			host.remove_child(field)
+			check(not field.is_inside_tree(),"Renderer detached")
 		s.stage = 4
 		s._spawn_boss()
 		s.max_hull = 1e8
@@ -223,7 +331,7 @@ func stress() -> void:
 			if i % 900 == 0:
 				s.activate("aegis")
 			s.step()
-			if i%60 == 0:
+			if i%60 == 0 and mode!="disabled":
 				field._process(0.0)
 				await frame()
 				if mode=="reduced" or mode=="low":
@@ -234,7 +342,7 @@ func stress() -> void:
 			reference = s.snapshot()
 		check(s.snapshot()==reference and s.rng.state==reference.rng,"Same state, input and RNG "+mode)
 		print("STRESS ",mode," ",s.tick," ticks")
-	field.effects_enabled = true
+	host.add_child(field)
 
 func run() -> void:
 	view.size = Vector2i(540,960)
@@ -255,6 +363,8 @@ func run() -> void:
 		field.sample_frame(1.0/60)
 	check(field.detail==2,"Restore full")
 	await liveries()
+	await acceleration()
+	await signatures()
 	await weapons()
 	await bosses()
 	await saturation()

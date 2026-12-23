@@ -144,7 +144,6 @@ func _process(delta: float) -> void:
 # These are immediate-mode primitives, never scene nodes or physics bodies.
 const CAPS := {"particles":180,"fragments":36,"trails":64,"flashes":3}
 var used := {}
-var effects_enabled := true
 
 func _budget(kind: String, requested: int) -> int:
 	var limit: int = CAPS[kind]
@@ -229,12 +228,16 @@ func _draw() -> void:
 	for i in range(2, 25):
 		var p: Vector2 = sim.ship_position(sim.time + i / 12.0)
 		draw_circle(p, 1.7, Color(0.4, 0.95, 0.85, (24 - i) / 90.0))
+	var rail := ship + Vector2(0,-34).rotated(clampf(velocity.x*0.004,-0.32,0.32))
 	for shot in sim.shots:
 		var color := CYAN if shot.weapon in ["pulse", "escort", "engine_hijacker"] else (Color("d8a4ff") if shot.weapon == "barrage" else AMBER)
 		if shot.has("fusion"):
 			color = FusionArt.PALETTES[str(shot.fusion)][0]
 		if shot.weapon in ["pulse","seeker"]:
-			Arsenal.round_art(self,shot,sim.upgrades[shot.weapon],0.0 if profile.reduced else visual_time,_budget("trails",1)>0,color)
+			var travel := 96.0
+			if shot.weapon=="seeker" and not shot.get("shard",false):
+				travel = maxf(0.0,(shot.p-rail).dot(shot.v.normalized()))
+			Arsenal.round_art(self,shot,sim.upgrades[shot.weapon],0.0 if profile.reduced else visual_time,_budget("trails",1)>0,color,travel)
 			_marks(shot.weapon,shot.p)
 			continue
 		var direction: Vector2 = shot.v.normalized()
@@ -255,11 +258,17 @@ func _draw() -> void:
 	_draw_support()
 	_draw_hijacked_ships()
 	# Friendly effects can be bright; all live threats are composited above them.
+	# Guard and riposte can land in one frame. A single readable cue
+	# follows the latest trigger, even when several shots were defended.
+	var signature := {}
 	for effect in sim.effects:
-		if effects_enabled and effect.kind not in ["beam", "shield-break", "fusion-formed", "beam-canceled", "elite-broken", "mutation-installed", "mutation-proc", "boss-module-break", "boss-phase-break", "engine-online", "engine-proc", "evolution-proc", "custodian-shield", "archive-feedback"]:
+		if effect.kind == "signature":
+			signature = effect
+		elif effect.kind not in ["beam", "shield-break", "fusion-formed", "beam-canceled", "elite-broken", "mutation-installed", "mutation-proc", "boss-module-break", "boss-phase-break", "engine-online", "engine-proc", "evolution-proc", "custodian-shield", "archive-feedback"]:
 			_draw_effect(effect)
-	if effects_enabled:
-		_draw_spectacle_feedback()
+	if not signature.is_empty():
+		_draw_effect(signature)
+	_draw_spectacle_feedback()
 	if formation_clock > 0.0:
 		_draw_fusion_formed(formation, formation_clock/1.2, 1.0-formation_clock/1.2)
 	for effect in sim.effects:
