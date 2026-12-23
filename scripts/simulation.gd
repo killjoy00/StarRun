@@ -3802,7 +3802,7 @@ func _volley_boost() -> float:
 		if signature.streak >= 6:
 			signature.streak = 0
 			_signature_cue(ship_position())
-			return 1.6 + 0.04 * upgrades.overdrive
+			return 1.30 + 0.03 * upgrades.overdrive
 	return 1.0
 
 func _reversal(reflected: int) -> void:
@@ -3955,7 +3955,7 @@ func _update_weapons() -> void:
 				if ship_id == "arcwing" and tactical_rules() and not last_live.is_empty() and last_live.hp > 0:
 					# Fold spare jumps into one non-Arc hit. No recursive
 					# chain, mutation, additional crit roll or engine trigger.
-					var repeat_power := minf(0.70, (jumps - chain) * 0.24)
+					var repeat_power := minf(0.60, (jumps - chain) * 0.20)
 					effects.append({"kind":"arc","p":origin,"to":last_live.p,"life":0.32,"max_life":0.32,"born":tick})
 					_signature_cue(last_live.p)
 					_damage_enemy(last_live, repeat_power * (10 + upgrades.arc * 3) * weapon_power() * 1.3, "return_arc")

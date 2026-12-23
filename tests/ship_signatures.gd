@@ -101,6 +101,6 @@ func _initialize() -> void:
 				s._install_mutation(mutation)
 				s._update_weapons()
 				var returned: float = s.damage_dealt.get("return_arc",0)
-				check((returned > 0 and cue(s)) == (id == "arcwing") and returned <= s.damage_dealt.arc * 0.71, "Bounded nonrecursive Arc " + id + evo + mutation)
+				check((returned > 0 and cue(s)) == (id == "arcwing") and returned <= s.damage_dealt.arc * 0.61, "Bounded nonrecursive Arc " + id + evo + mutation)
 	print("SIGNATURE_FAILURES ",failures)
 	quit(int(failures > 0))
