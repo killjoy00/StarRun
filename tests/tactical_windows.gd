@@ -35,6 +35,14 @@ func battle(stage: int) -> RefCounted:
 	s.max_hull = 10000
 	return s
 
+func boss_health(s: RefCounted) -> float:
+	# Pulse is routed into surviving vents or pylons on the late bosses.
+	var hp := 0.0
+	for e in s.enemies:
+		if str(e.kind).begins_with("boss"):
+			hp += maxf(0.0,e.hp)
+	return hp
+
 func counters() -> void:
 	for stage in range(1,5):
 		for tactic in ["special","miss","cooldown","alternate","part"]:
@@ -65,8 +73,22 @@ func counters() -> void:
 			check(not s.counter_open() and s.counter_hint().is_empty() == missed,"Outcome %d %s" % [stage,tactic])
 			check((s.hull < s.max_hull or s.shield < s.max_shield) == missed,"Damage %d %s" % [stage,tactic])
 			check(s.payout() == before and s.stage_clears == 0,"No duplicate payment")
-			s.time += 4
-			check(s.counter_hint().is_empty() and not s.stage_transition_queued,"Recovery")
+			var core: Dictionary = s._boss_core()
+			var hp := boss_health(s)
+			s._damage_enemy(core,10.0,"pulse")
+			var damage: float = hp-boss_health(s)
+			for i in range(200):
+				s.step()
+			check(s.counter_hint().is_empty() and not s.stage_transition_queued and not s.ended,"Recovery "+str(stage)+tactic)
+			hp = boss_health(s)
+			s._damage_enemy(core,10.0,"pulse")
+			print("DAMAGE ",stage," ",tactic," ",damage," ",hp-boss_health(s)," ",core.hp," ",s.tick)
+			check(is_equal_approx(damage,(hp-boss_health(s))*(1.0 if missed else 1.15)) and damage>0,"Weak point damage "+str(stage)+tactic)
+			for i in range(40):
+				s.step()
+			# A fresh attack may already be active on the two late bosses.
+			check(s.counter_hint().is_empty() or s.counter_open(),"No stale weak point")
+			check(s.tick==351 and s.payout()==before and s.stage_clears==0,"Recovery never pays again")
 			print("COUNTER ",stage," ",tactic," fired ",s.beams_fired," canceled ",s.beams_cancelled)
 
 func collection() -> void:
@@ -127,8 +149,8 @@ func run() -> void:
 				game._process(1.0/60)
 				frames += 1
 			var seconds := frames/60.0
-			check(seconds >= 0.8 and frames < 280 and game._combat_speed()==speed and game.sim.hull < game.sim.max_hull,"Real warning length or restoration")
-			print("REAL_WINDOW ",stage," ",speed," ",seconds)
+			check(seconds >= 0.8 and frames < 280 and game._combat_speed()==speed and game.sim.hull < game.sim.max_hull,"Fixed-step warning length or restoration")
+			print("FIXED_WINDOW ",stage," ",speed," ",seconds)
 	for kind in ["sniper","void_lancer"]:
 		for speed in [0.5,1.0,2.0,3.0]:
 			game.sim = Sim.new(624)
@@ -158,7 +180,7 @@ func run() -> void:
 				frames += 1
 			check(frames>=48 and frames<280 and game._combat_speed()==speed,"Emitter reaction time")
 			check(not game.services.read_save(game.Services.RUN).is_empty(),"Auto-save after impact")
-			print("REAL_WINDOW ",kind," ",speed," ",frames/60.0)
+			print("FIXED_WINDOW ",kind," ",speed," ",frames/60.0)
 	game.sim = battle(4)
 	game.game_speed = 3.0
 	game._process(0.1)
