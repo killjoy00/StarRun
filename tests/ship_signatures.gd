@@ -37,20 +37,24 @@ func _initialize() -> void:
 			restored.tick = 50
 			restored._hit(10,"heavy","boss")
 			check(restored._volley_boost() == 1.0,"Expired Aegis")
+			check(restored.mastery_events == 1,"Single mastery event · "+id)
 		s = fresh(id)
 		cast(s,"overdrive")
 		for i in range(5):
 			check(s._volley_boost() == 1.0,"Burst needs six volleys")
 		check((s._volley_boost() > 1.0 and cue(s)) == (id == "kestrel") and s._volley_boost() == 1.0,"Kestrel burst reset")
+		check(s.mastery_events == int(id == "kestrel"),"Single mastery event · "+id)
 		s = fresh(id)
 		s.bullets = [{"p":s.ship_position(),"v":Vector2.DOWN,"damage":160.0,"kind":"chaff"}]
 		cast(s,"deflector")
 		check((s.shots.size() == 1 and s.shots[0].damage == 70.0 and cue(s)) == (id == "bulwark"),"Return fire cap")
+		check(s.mastery_events == int(id == "bulwark"),"Single mastery event · "+id)
 		s = fresh(id)
 		s._add_enemy("drone",Vector2(270,410))
 		s.bullets = [{"p":s.ship_position(),"v":Vector2.DOWN,"damage":5.0,"kind":"chaff"}]
 		cast(s,"prism")
 		check((s.damage_dealt.get("reversal",0) > 0 and s.enemies[1].hp < s.enemies[1].max_hp and cue(s)) == (id == "lancer"),"Reversal pierces")
+		check(s.mastery_events == int(id == "lancer"),"Single mastery event · "+id)
 		s = fresh(id)
 		s.upgrades.mend = 1
 		s.upgrades.guard_drones = 1
@@ -58,6 +62,7 @@ func _initialize() -> void:
 		s._hive_screen(s.hive_count())
 		s._hive_screen(s.hive_count())
 		check((s.bullets.size() == 1 and s.signature.screen == 120 and cue(s)) == (id == "haven"),"Coordinated intercept")
+		check(s.mastery_events == int(id == "haven"),"Single mastery event · "+id)
 		s = fresh(id)
 		s.upgrades.pulse = 0
 		s.upgrades.seeker = 10
@@ -74,6 +79,7 @@ func _initialize() -> void:
 			for shot in s.shots:
 				locks[shot.target] = true
 			check(cue(s) and locks.size() == 4 and s.shots[0].target == s.enemies[2].id and s.shots[1].target < -2,"Emitter then ordnance then fresh targets")
+			check(s.mastery_events == 1,"Single mastery event · "+id)
 			s.enemies[2].hp = 0
 			s._update_shots()
 			check(s.shots[0].target != s.charges[0].source,"Dead target released")
@@ -102,5 +108,6 @@ func _initialize() -> void:
 				s._update_weapons()
 				var returned: float = s.damage_dealt.get("return_arc",0)
 				check((returned > 0 and cue(s)) == (id == "arcwing") and returned <= s.damage_dealt.arc * 0.61, "Bounded nonrecursive Arc " + id + evo + mutation)
+				check(s.mastery_events == int(id == "arcwing"),"Single mastery event · "+id)
 	print("SIGNATURE_FAILURES ",failures)
 	quit(int(failures > 0))

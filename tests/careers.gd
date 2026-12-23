@@ -98,7 +98,7 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 	s.enable_merchant()
 	var rival := Rivals.for_launch(p,s)
 	if not rival.is_empty(): s.configure_rival(rival)
-	var c := {"offers":{},"picks":{},"fusion":{},"lab":[],"repeated":0,"adjacent":0,"drafts":0,"destinations":[],"checkpoints":0}
+	var c := {"auto_matches":0,"offers":{},"picks":{},"fusion":{},"lab":[],"repeated":0,"adjacent":0,"drafts":0,"destinations":[],"checkpoints":0}
 	var previous := []
 	var status := "fault"
 	var limit := 10 if extension == "endless" else 4
@@ -148,6 +148,8 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 			continue
 		if not s.cards.is_empty():
 			var hand := s.cards.duplicate(true)
+			# Read-only opportunity count. Policies still choose every card.
+			var auto: int = s.repeat_rank_index() if s.has_method("repeat_rank_index") else -1
 			c.drafts += 1
 			for card in hand:
 				if c.offers.has(card.id): c.repeated += 1
@@ -169,6 +171,7 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 				break
 			if picked.is_empty(): break
 			_audit_increment(c.picks,picked)
+			if auto >= 0 and hand[auto].id == picked: c.auto_matches += 1
 			continue
 		if not extension.is_empty() and s.signal_status == "offer": s.choose_signal("cast")
 		if s.signal_cast_window() or (s.secret_entered and not s.archive_attack.is_empty()):

@@ -1,4 +1,5 @@
 extends Node2D
+const Challenges = preload("res://scripts/challenges.gd")
 const Liveries = preload("res://scripts/liveries.gd")
 const Simulation = preload("res://scripts/simulation.gd")
 const FirstFlight = preload("res://scripts/first_flight.gd")
@@ -119,6 +120,9 @@ var result_new_best := false
 var result_rival_news: Dictionary = {}
 var result_unlocked: Array = []
 var result_livery := ""
+var challenge_result := {}
+var event_week := ""
+var next_week_check := 0
 var rival_stinger_clock := 0.0
 var boss_intro_clock := 0.0
 var boss_intro_stage := 0 # The world whose boss intro has played; not replayed on resume.
@@ -188,6 +192,7 @@ func _ready() -> void:
 	if not profile.get("pilot", "rookie") in profile.pilots_owned:
 		profile.pilot = "rookie"
 	Progress.prepare(profile)
+	Challenges.prepare(profile)
 	if not Progress.artifact_available(profile, str(profile.get("artifact","standard"))):
 		profile.artifact = "standard"
 	game_speed = float(profile.get("speed", 1.0))
@@ -693,6 +698,12 @@ func _layout() -> void:
 		_confirm_abandon(sheet_base, pending_launch)
 	elif mode == "menu":
 		_show_menu()
+	elif mode == "challenges":
+		_show_challenges()
+	elif mode == "refit":
+		_show_refits()
+	elif mode == "challenge_results":
+		_show_challenge_results()
 	elif mode == "achievements":
 		_show_achievements()
 	elif mode == "codex":
@@ -1171,6 +1182,7 @@ func _show_menu() -> void:
 	var saved := _saved_flight()
 	hero.ship_id = str(saved.get("ship_id",profile.ship))
 	hero.signature_preview = Liveries.equipped(profile,hero.ship_id)
+	hero.gold_wings = profile.livery_awards.has("wings_"+hero.ship_id)
 	ship_slot.add_child(hero)
 	hero.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -1225,6 +1237,7 @@ func _show_menu() -> void:
 	if game_center.supports_game_center():
 		var leaderboard := _ui_button(daily_actions, "Leaderboard", _show_game_center_leaderboard, "ghost", 44, true)
 		leaderboard.tooltip_text = "Game Center daily leaderboard"
+	_ui_button(body, "Weekly & Boss Gauntlet", _show_challenges, "secondary", 46).name = "Events"
 	Kit.label(body, "Difficulty", 14, Kit.MUTED)
 	var segments := HBoxContainer.new()
 	segments.add_theme_constant_override("separation", 6)
@@ -1932,7 +1945,7 @@ func _show_loadout() -> void:
 	_tabs(view.top, ["Ships", "Pilots", "Artifacts", "Style"], loadout_tab, _loadout_tab)
 	var body: VBoxContainer = view.body
 	if loadout_tab == "Style":
-		Kit.label(body,"Clear World 1 in a regular run with each ship to earn its style. Styles change appearance only.",16,Kit.MUTED,true)
+		Kit.label(body,"Clear World 1 or master a ship in campaign flights to earn its style. Mastery adds gold wings when equipped. Both are cosmetic. Progress saves at debrief.",16,Kit.MUTED,true)
 		for entry in Catalog.SHIPS:
 			var id: String = entry.id
 			var item: Array = Liveries.ITEMS[id]
@@ -1942,10 +1955,15 @@ func _show_loadout() -> void:
 			preview.ship_id = id
 			preview.labels = false
 			preview.signature_preview = true
+			preview.gold_wings = profile.livery_awards.has("wings_"+id)
 			preview.custom_minimum_size.y = 104
 			body.add_child(preview)
 			Kit.label(body,"%s · %s %s" % [id.capitalize(),item[1],item[2]],16,Kit.TEXT,true)
-			var action := _ui_button(body,("Equipped · Remove" if selected else "Equip") if earned else "Locked · Clear World 1",_style_toggle.bind(id),"secondary",48)
+			var goal: Array = Liveries.GOALS[id]
+			var count := Liveries.progress(profile,id)
+			var status := "Gold wings earned" if count >= int(goal[1]) else "Mastery"
+			Kit.label(body,"%s · %d/%d\n%s." % [status,count,goal[1],goal[0]],15,Kit.AMBER if count >= int(goal[1]) else Kit.MUTED,true)
+			var action := _ui_button(body,("Equipped · Remove" if selected else "Equip") if earned else "Style locked",_style_toggle.bind(id),"secondary",48)
 			action.disabled = not earned
 	elif loadout_tab == "Artifacts":
 		Kit.label(body, "Optional rules for normal runs. The Daily always uses Standard.", 16, Kit.MUTED, true)
@@ -1993,6 +2011,7 @@ func _loadout_card(parent: Node, entry: Dictionary, ships: bool) -> void:
 		var thumb := HangarBay.new()
 		thumb.ship_id = id
 		thumb.signature_preview = Liveries.equipped(profile,id)
+		thumb.gold_wings = profile.livery_awards.has("wings_"+id)
 		thumb.labels = false
 		thumb.custom_minimum_size = Vector2(72, 72)
 		thumb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -2204,7 +2223,7 @@ func _show_cards(play_sound: bool = true, arrival_notice: String = "") -> void:
 	if banish_mode:
 		Kit.label(top, "Tap one to remove it from this run. %d left." % sim.banishes_left, 16, Kit.DANGER, true)
 	elif capped:
-		Kit.label(top, "You have every upgrade. Repair your ship or take Cores.", 16, Kit.MUTED, true)
+		Kit.label(top, _reward_text("You have every upgrade. Repair your ship or take Cores."), 16, Kit.MUTED, true)
 	elif sim.intro_run:
 		var recommendation := FirstFlight.recommendation(sim)
 		if not recommendation.is_empty():
@@ -2263,6 +2282,10 @@ func _draft_tool(title: String, detail: String, action: Callable, tooltip: Strin
 	tool.add_theme_font_size_override("font_size", 15)
 	tool.tooltip_text = tooltip
 
+func _reward_text(value: String) -> String:
+	if sim.challenge.get("kind") != "weekly": return value
+	return value.replace("Cores","points").replace("Core payout","bonus points")
+
 func _draft_card(parent: Node, i: int) -> void:
 	var card: Dictionary = sim.cards[i]
 	var id: String = str(card.id)
@@ -2291,7 +2314,7 @@ func _draft_card(parent: Node, i: int) -> void:
 		tag_text = "Rare · one per run"
 	elif id == "core_cache":
 		accent = Kit.AMBER
-		tag_text = "Cores"
+		tag_text = _reward_text("Cores")
 	elif tag == "RECOVERY":
 		accent = Color("7afcc0")
 		tag_text = "Recovery"
@@ -2333,12 +2356,12 @@ func _draft_card(parent: Node, i: int) -> void:
 	row.add_child(info)
 	Kit.caps(info, tag_text, accent, 13)
 	var name_text := ("%d  " % (i + 1) if not _touch_first() else "") + (str(fused.name) if not fusion.is_empty() and not sim._new_build_decisions() else str(card.name))
-	var title := Kit.label(info, name_text, 19, Color.WHITE, true)
+	var title := Kit.label(info, _reward_text(name_text), 19, Color.WHITE, true)
 	title.add_theme_font_override("font", Kit.font(0, 0.45))
-	Kit.label(info, str(fused.description) if not fusion.is_empty() and not sim._new_build_decisions() else str(card.description), 16, Kit.TEXT, true)
+	Kit.label(info, str(fused.description) if not fusion.is_empty() and not sim._new_build_decisions() else _reward_text(str(card.description)), 16, Kit.TEXT, true)
 	if sim.smuggler_draft_open and not banish_mode:
 		var why: String = _smuggler_fit(card, current, next_rank, fusion, swap_partner)
-		Kit.label(info, why, 15, Kit.CYAN, true)
+		Kit.label(info, _reward_text(why), 15, Kit.CYAN, true)
 	if swap_partner and not banish_mode:
 		Kit.label(info, "Learn a fusion partner by choosing an ability to replace.", 15, Kit.VIOLET, true)
 	if not fusion.is_empty():
@@ -2436,21 +2459,38 @@ func _choose(index: int) -> void:
 func _show_pause() -> void:
 	mode = "paused"
 	sheet_base = "paused"
-	_save_run()
+	var saved_ok := _save_run()
 	var seconds := int(sim.time - sim.stage_start)
 	var flight_label := "First flight" if sim.intro_run else "Stage %d  ·  %s" % [sim.stage, sim.stage_name().capitalize()]
 	var box := _sheet("Paused", "%s  ·  %02d:%02d" % [flight_label, seconds / 60, seconds % 60])
-	Kit.label(box, "Your run is saved. The game is paused.", 15, Kit.MUTED, true)
+	Kit.label(box, "Your run is saved. The game is paused." if saved_ok else "Save failed. Resume and try pausing again.", 15, Kit.MUTED, true)
 	var resume := _ui_button(box, "Resume", _toggle_pause, "primary", 56)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
 	_ui_button(row, "Build", _show_build, "secondary", 48, true)
 	_ui_button(row, "Settings", _show_settings, "secondary", 48, true)
-	_ui_button(box, "Save and quit to title", _show_menu, "ghost", 44)
+	_ui_button(box, "Save and quit to title", _show_menu, "ghost", 44).disabled = not saved_ok
 	if sim.intro_run:
 		_ui_button(box, "Skip to campaign", _new_run, "ghost", 44)
 	_focus(resume)
+
+func _toggle_auto_rank() -> void:
+	if mode != "build" or not sim.expedition_active() or not sim.challenge.is_empty(): return
+	sim.auto_rank = not sim.auto_rank
+	_show_build()
+
+func _combat_draft() -> void:
+	var index: int = sim.repeat_rank_index() if sim.auto_rank else -1
+	if index >= 0:
+		var title: String = sim.cards[index].name
+		if sim.choose_card(index):
+			banner_text = "Auto-ranked · "+title
+			banner_clock = 2.0
+			if not sim.pending_build_choices.is_empty():
+				_show_build_choice()
+			return
+	_show_cards()
 
 func _show_build() -> void:
 	if mode not in ["playing", "paused", "build"]:
@@ -2464,6 +2504,14 @@ func _show_build() -> void:
 	var body: VBoxContainer = view.body
 	_page_header(view.top, "%s  ·  Pilot %s" % [_name_part(Catalog.ship(sim.ship_id).name, 0), _name_part(Catalog.pilot(sim.pilot_id).name, 0)], "Build")
 	_tiles(body, [["Hull", "%d/%d" % [sim.hull, sim.max_hull], Kit.CYAN], ["Shield", "%d/%d" % [sim.shield, sim.max_shield], Color("9fcbff")], ["Level", str(sim.level)]])
+	if sim.challenge.get("kind") == "gauntlet":
+		_info_card(body,"Boss Gauntlet","Refits · "+", ".join(sim.challenge.refits.map(func(i): return Challenges.REFITS[i][0])) if not sim.challenge.refits.is_empty() else "Defeat each boss to choose a refit.")
+	elif sim.challenge.is_empty() and sim.daily_day.is_empty() and not sim.intro_run:
+		var goal: Array = Liveries.GOALS[sim.ship_id]
+		var total := mini(int(goal[1]),Liveries.progress(profile,sim.ship_id)+int(sim.mastery_events))
+		_info_card(body,"Mastery · %d/%d" % [total,goal[1]],str(goal[0])+". Progress banks at debrief.",Kit.AMBER)
+		if sim.expedition_active() and sim.stage <= 4:
+			_toggle_row(body,"Auto-rank","Worlds 2–4 this flight. Prefer existing guns, then defenses and systems. New abilities, fusions, evolutions, mutations and low hull still pause.",sim.auto_rank,_toggle_auto_rank)
 	if sim.artifact_id != "standard":
 		var rule: Dictionary = Catalog.artifact(sim.artifact_id)
 		_info_card(body, "Artifact: " + str(rule.name), str(rule.description), Kit.VIOLET)
@@ -2795,7 +2843,8 @@ func _show_stage_clear(reset_clock: bool = true) -> void:
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", 12)
 	content.add_child(stats)
-	_big_stat(stats, str(sim.payout()), "Cores this run", Kit.AMBER)
+	var cores: int = sim.payout() if sim.challenge.is_empty() else Challenges.reward(profile,sim)
+	_big_stat(stats, str(cores), "Cores this run", Kit.AMBER)
 	_big_stat(stats, str(sim.kills), "Kills", Color.WHITE)
 	if is_final:
 		Kit.label(content, "Daily done." if not sim.daily_day.is_empty() else "All four worlds beaten.", 16, Kit.TEXT, true)
@@ -2806,7 +2855,7 @@ func _show_stage_clear(reset_clock: bool = true) -> void:
 		Kit.label(content, "Next: %s" % str(next.name).capitalize(), 16, Kit.TEXT, true)
 	stage_clear_button = _ui_button(content, "Finish run" if is_final else ("Continue to world %d" % (sim.stage + 1) if sim.endless_enabled else "Warp to " + str(sim.stage_spec().transition).capitalize()), _begin_warp, "primary", 58)
 	stage_clear_button.disabled = stage_clear_clock < 1.2
-	if is_final and sim.daily_day.is_empty():
+	if is_final and sim.daily_day.is_empty() and sim.challenge.is_empty():
 		stage_clear_secondary = _ui_button(content, "Keep going (Endless)", _continue_endless, "secondary", 50)
 		stage_clear_secondary.disabled = stage_clear_clock < 1.2
 	elif sim.endless_enabled:
@@ -2989,7 +3038,8 @@ func _show_prototypes() -> void:
 	_page_header(view.top, step_text, "Pick a prototype")
 	# This explanation scrolls with the options rather than crowding the
 	# fixed header on a short phone.
-	Kit.label(view.body, "Each one has a bonus and a cost. Or skip it for %d Cores." % Simulation.PROTOTYPE_SKIP_CORES, 15, Kit.MUTED, true)
+	var currency := "Cores" if sim.challenge.is_empty() else "points"
+	Kit.label(view.body, "Each one has a bonus and a cost. Or skip it for %d %s." % [Simulation.PROTOTYPE_SKIP_CORES,currency], 15, Kit.MUTED, true)
 	for i in range(sim.prototype_offers.size()):
 		var spec: Dictionary = sim.prototype_spec(str(sim.prototype_offers[i]))
 		var illegal: bool = str(spec.role) == "ILLEGAL TRADE"
@@ -3001,10 +3051,10 @@ func _show_prototypes() -> void:
 		Kit.caps(card.content, "BLACK MARKET" if illegal else str(spec.role), Kit.AMBER if illegal else Kit.MUTED, 12)
 		var title := Kit.label(card.content, str(spec.name), 19, Color.WHITE, true)
 		title.add_theme_font_override("font", Kit.font(0, 0.45))
-		_gain_cost(card.content, str(spec.benefit), str(spec.cost))
+		_gain_cost(card.content, _reward_text(str(spec.benefit)), _reward_text(str(spec.cost)))
 	_ui_button(view.bottom, "Save and quit to title", _show_menu, "ghost", 44)
-	var skip_button := _ui_button(reading_footer, "Skip prototype · +%d Cores" % Simulation.PROTOTYPE_SKIP_CORES, _skip_prototype, "secondary", 54, true)
-	skip_button.tooltip_text = "Take %d Cores instead." % Simulation.PROTOTYPE_SKIP_CORES
+	var skip_button := _ui_button(reading_footer, "Skip prototype · +%d %s" % [Simulation.PROTOTYPE_SKIP_CORES,currency], _skip_prototype, "secondary", 54, true)
+	skip_button.tooltip_text = "Take %d %s instead." % [Simulation.PROTOTYPE_SKIP_CORES,currency]
 	if not card_buttons.is_empty():
 		_focus(card_buttons[0])
 
@@ -3055,7 +3105,8 @@ func _show_route_choice() -> void:
 		if sim.expedition_active() and sim.destination_rules_version >= 1:
 			var summary: Dictionary = ExpeditionPresentation.preview(route, sim.hull / maxf(1.0, sim.max_hull), sim.stage + 1)
 			Kit.label(card.content, str(summary.headline), 18, route.accent, true)
-			_gain_cost(card.content, str(summary.extras), str(summary.cost))
+			var extras := _reward_text(str(summary.extras))
+			_gain_cost(card.content, extras, str(summary.cost))
 		else:
 			_gain_cost(card.content, str(route.gain), str(route.cost))
 	_ui_button(reading_footer, "Save and quit to title", _show_menu, "ghost", 48, true)
@@ -3564,6 +3615,8 @@ func _start_flight(announce: bool = true) -> void:
 		previous_ready[id] = sim.cooldowns[id] <= 0
 	last_sector = _sector_name(sim.time)
 	banner_text = "Daily challenge · %s UTC · fixed loadout" % sim.daily_day if not sim.daily_day.is_empty() else ("ARTIFACT · " + str(Catalog.artifact(sim.artifact_id).name).to_upper() if sim.artifact_id != "standard" else "Upgrade your ship. Survive four worlds.")
+	if not sim.challenge.is_empty():
+		banner_text = "Boss Gauntlet" if sim.challenge.kind == "gauntlet" else "Weekly · "+str(Catalog.artifact(sim.artifact_id).name)
 	banner_clock = 0.0 if sim.intro_run else 5.0
 	if announce or not sim.intro_run:
 		sound.play("start")
@@ -3600,6 +3653,10 @@ func _native_banner_screen() -> String:
 	return mode
 
 func _process(delta: float) -> void:
+	if mode == "challenges" and Time.get_ticks_msec() >= next_week_check:
+		next_week_check = Time.get_ticks_msec()+1000
+		if event_week != Challenges.week(int(Time.get_unix_time_from_system())).id:
+			_show_challenges()
 	if is_instance_valid(native_ad_banner):
 		native_ad_banner.call("set_display_for_mode", _native_banner_screen())
 	_advance_toast(delta)
@@ -3702,8 +3759,8 @@ func _process(delta: float) -> void:
 			elif sim.stage_transition_queued:
 				_show_stage_clear()
 			elif not sim.cards.is_empty():
-				_show_cards()
-			elif not sim.intro_run and sim.stage == 1 and not bool(profile.get("beam_tutorial_seen", false)) and "aegis" in sim.active_slots and sim.beam_danger():
+				_combat_draft()
+			elif sim.challenge.is_empty() and not sim.intro_run and sim.stage == 1 and not bool(profile.get("beam_tutorial_seen", false)) and "aegis" in sim.active_slots and sim.beam_danger():
 				_show_beam_tutorial()
 		var sector_now := _sector_name(sim.time)
 		if not sim.intro_run and sector_now != last_sector:
@@ -3914,6 +3971,9 @@ func _begin_warp() -> void:
 func _complete_warp() -> void:
 	if mode != "warp":
 		return
+	if sim.challenge.get("kind") == "gauntlet":
+		_show_refits()
+		return
 	if not sim.begin_intermission():
 		_show_stage_clear(false)
 		return
@@ -3973,6 +4033,7 @@ func _finish_intermission_presentation() -> void:
 			arrival_name = str(spec.name)
 			banner_text = arrival_name.to_upper()
 			arrival_detail = ExpeditionPresentation.arrival_summary(spec, sim.stage, sim.seed_value, sim.stage_defense, sim.hull, sim.max_hull, sim.shield, sim.max_shield)
+			arrival_detail = _reward_text(arrival_detail)
 	# Curated and wildcard arrivals pause in a draft immediately. Put the
 	# actual applied reward in that page instead of obscuring its choices.
 	var arrival_in_draft: bool = not arrival_detail.is_empty() and sim.pending_build_choices.is_empty() and sim.pending_levels > 0
@@ -3987,6 +4048,9 @@ func _finish_intermission_presentation() -> void:
 		_show_cards(true, ("%s · %s" % [arrival_name, arrival_detail]) if arrival_in_draft else "")
 
 func _finish() -> void:
+	if not sim.challenge.is_empty():
+		_finish_challenge()
+		return
 	if sim.intro_run:
 		_finish_intro_run()
 		return
@@ -4126,6 +4190,8 @@ func _save_profile() -> bool:
 
 func _save_run() -> bool:
 	if sim != null and (not sim.ended or sim.intro_run):
+		if not sim.challenge.is_empty():
+			return _save_challenge()
 		if services.write_atomic(Services.RUN, sim.snapshot()):
 			save_clock = 0.0
 			return true
@@ -4266,3 +4332,139 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, Vector2(32, 58), "Star/Run", HORIZONTAL_ALIGNMENT_LEFT, -1, 25, CYAN)
 		if not flight_started or not sim.intro_run:
 			draw_string(ThemeDB.fallback_font, Vector2(screen.x - 220, 56), "FOUR STAGES  /  " + str(ProjectSettings.get_setting("application/config/version")), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+
+func _show_challenges() -> void:
+	mode = "challenges"
+	flight_started = false
+	var view := _page(1.0,true,520.0)
+	_page_header(view.top,"Offline · Solo","Events",_show_menu)
+	var rule := Challenges.week(int(Time.get_unix_time_from_system()))
+	event_week = rule.id
+	var artifact := Catalog.artifact(rule.artifact)
+	var body: VBoxContainer = view.body
+	Kit.label(body,"Open to all. Normal difficulty and Vale. Weekly uses a fixed 32% Hangar. Gauntlet uses a full Hangar. Each event has its own save. Your campaign and Daily stay where you left them.",15,Kit.MUTED,true)
+	_section(body,"Weekly · "+str(rule.id))
+	_info_card(body,str(rule.ship).capitalize()+" · "+str(artifact.name),str(artifact.description)+"\nFour worlds. Earn 25 Cores per new boss this week. Kills and bonus Cores add points. Resets Monday at 00:00 UTC.")
+	var first := _event_action(body,"weekly",rule.id)
+	_section(body,"Boss Gauntlet")
+	_info_card(body,"Four bosses · No waves","Vanguard starts with all four guns, Aegis and Nova at rank 3. Rank 7 Reactive armor, Siege rounds, Munitions and Autoloader. Choose a lasting refit after each fight. Earn 50 Cores per new boss once. Faster victories score higher.",Kit.AMBER)
+	_event_action(body,"gauntlet","gauntlet")
+	Kit.label(body,"Each boss scores 100,000 points. Only event milestones pay Cores. Campaign unlocks, mastery, Archive and Endless are separate.",15,Kit.MUTED,true)
+	_focus(first)
+
+func _event_action(body: VBoxContainer, kind: String, key: String) -> Button:
+	var record := Challenges.record(profile,key)
+	Kit.label(body,"Best  ·  %s    /    %d of 4 bosses" % [_num(record.best),record.clears],17,Kit.TEXT,true)
+	var slot: Dictionary = profile.challenge_slots.get(kind,{})
+	var title := "Play weekly" if kind == "weekly" else "Start gauntlet"
+	if not slot.is_empty():
+		if slot.challenge.key != key:
+			Kit.label(body,"Saved week of %s · %s. Finish it for that week's record or retire it to play this week." % [slot.challenge.key,Catalog.artifact(slot.artifact_id).name],15,Kit.AMBER,true)
+		title = "Resume · World %d" % slot.stage
+	var action := _ui_button(body,title,_open_event.bind(kind),"secondary",50)
+	if not slot.is_empty():
+		_ui_button(body,"Retire saved flight",_confirm_retire.bind(kind),"ghost",44)
+	return action
+
+func _confirm_retire(kind: String) -> void:
+	var box := _sheet("Retire flight?",kind.capitalize(),_show_challenges)
+	Kit.label(box,"Discard this event attempt without rewards. Other saves are safe.",16,Kit.TEXT,true)
+	_focus(_ui_button(box,"Keep flying",_show_challenges,"secondary",48))
+	_ui_button(box,"Retire",_retire_event.bind(kind),"danger",48)
+
+func _retire_event(kind: String) -> void:
+	var old: Dictionary = profile.challenge_slots.get(kind,{})
+	profile.challenge_slots.erase(kind)
+	if not _save_profile():
+		profile.challenge_slots[kind] = old
+		_queue_toast("Could not retire flight","Your save is still available.")
+	_show_challenges()
+
+func _open_event(kind: String, utc: int = -1) -> void:
+	if kind not in ["weekly","gauntlet"]: return
+	var state: Dictionary = profile.challenge_slots.get(kind,{})
+	var fresh := state.is_empty()
+	if fresh and kind == "weekly" and mode == "challenges" and utc < 0 and event_week != Challenges.week(int(Time.get_unix_time_from_system())).id:
+		_show_challenges()
+		return
+	if fresh:
+		sim = Challenges.launch(kind,int(Time.get_unix_time_from_system()) if utc < 0 else utc)
+	else:
+		sim = Simulation.new()
+		if not sim.restore(state) or sim.challenge.get("kind") != kind:
+			_queue_toast("Could not resume","The saved event was left in place.")
+			return
+	banish_mode = false
+	challenge_result = {}
+	if sim.ended:
+		_finish_challenge()
+		return
+	_start_flight(fresh)
+	if sim.challenge.get("choosing",false):
+		_show_refits()
+	elif fresh and kind == "gauntlet":
+		_show_boss_intro()
+	elif mode == "playing" and not sim.pending_build_choices.is_empty():
+		_show_build_choice()
+	elif mode == "playing" and not sim.cards.is_empty():
+		_show_cards()
+
+func _show_refits() -> void:
+	mode = "refit"
+	sim.challenge.choosing = true
+	var saved := _save_run()
+	var view := _page(1.0,true,500.0)
+	_page_header(view.top,"Boss %d of 4 defeated" % sim.stage,"Refit Vanguard")
+	Kit.label(view.body,"Hull %d/%d · Shield %d/%d" % [sim.hull,sim.max_hull,sim.shield,sim.max_shield],16,Kit.TEXT,true)
+	Kit.label(view.body,"Pulse & Seeker %d · Arc & Lance %d\nAt rank 5, choose an evolution for each gun. Upgrades last through the final fight." % [sim.upgrades.pulse,sim.upgrades.arc],16,Kit.MUTED,true)
+	for i in Challenges.REFITS.size():
+		var spec: Array = Challenges.REFITS[i]
+		var card := _tap_card(view.body,_take_refit.bind(i),Kit.AMBER if i == 2 else Kit.CYAN)
+		Kit.label(card.content,spec[0],20,Kit.TEXT,true)
+		Kit.label(card.content,spec[1],16,Kit.MUTED,true)
+		if i == 0: _focus(card.button)
+	_ui_button(reading_footer,"Save and quit to title",_show_menu,"ghost",48,true).disabled = not saved
+
+func _take_refit(index: int) -> void:
+	if mode == "refit" and Challenges.refit(sim,index):
+		_finish_intermission_presentation()
+
+func _save_challenge() -> bool:
+	profile.challenge_slots[sim.challenge.kind] = sim.snapshot().duplicate(true)
+	if not _save_profile(): return false
+	save_clock = 0.0
+	return true
+
+func _finish_challenge() -> void:
+	if not sim.ended or (mode == "challenge_results" and not challenge_result.is_empty()): return
+	# Store a terminal checkpoint first. A crash here retries the transaction.
+	_save_challenge()
+	var next := profile.duplicate(true)
+	var result := Challenges.settle(next,sim)
+	next.challenge_slots.erase(sim.challenge.kind)
+	if services.write_atomic(Services.PROFILE,next):
+		profile.merge(next,true)
+		challenge_result = result
+	else:
+		challenge_result = {}
+	_show_challenge_results()
+
+func _show_challenge_results() -> void:
+	mode = "challenge_results"
+	flight_started = false
+	var view := _page(1.0,true,500.0)
+	var weekly: bool = sim.challenge.kind == "weekly"
+	_page_header(view.top,"Weekly · "+str(sim.challenge.key) if weekly else "Boss Gauntlet","Victory" if sim.won else "Flight over")
+	if challenge_result.is_empty():
+		Kit.label(view.body,"Could not save the result. Retry to bank your reward.",18,Kit.AMBER,true)
+		_focus(_ui_button(reading_footer,"Retry save",_finish_challenge,"primary",54,true))
+		return
+	_section(view.body,"New best" if challenge_result.new_best else "Event result")
+	_info_card(view.body,"%d of 4 bosses · %s" % [sim.stage_clears,_clock(sim.time)],"Score %s\nPersonal best %s" % [_num(challenge_result.score),_num(challenge_result.best)])
+	Kit.label(view.body,"+%d Cores" % challenge_result.earned,24,Kit.AMBER,true)
+	_ui_button(view.bottom,"All events",_show_challenges,"secondary",48)
+	_ui_button(view.bottom,"Title",_show_menu,"ghost",44)
+	var label := "Retry"
+	if weekly and Challenges.week(int(Time.get_unix_time_from_system())).id != sim.challenge.key:
+		label = "Play current week"
+	_focus(_ui_button(reading_footer,label,_open_event.bind(sim.challenge.kind),"primary",54,true))
