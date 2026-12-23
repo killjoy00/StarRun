@@ -49,6 +49,7 @@ func _restored(sim: RefCounted, label: String) -> RefCounted:
 	return resumed
 
 func _run() -> void:
+	_check_metrics()
 	_check_campaign_opening()
 	for first in range(3):
 		for second in range(3):
@@ -61,6 +62,41 @@ func _run() -> void:
 	_check_real_scene()
 	print("FIRST FLIGHT: %d failures" % failures)
 	quit(0 if failures == 0 else 1)
+
+func _check_metrics() -> void:
+	var ledger := Main.FlightMetrics.new()
+	var store := MemoryServices.new()
+	ledger.store = store
+	ledger.begin(100, 0)
+	ledger.begin(100, 300)
+	ledger.observe_boss(true, 1, true, 1)
+	ledger.observe_boss(false, 2, true, 1)
+	check(not ledger.summary().FirstBossReached, "Ignore training and later-world starts")
+	ledger.observe_boss(false, 1, true, 0)
+	check(ledger.summary().FirstBossReached and not ledger.summary().FirstBossDefeated, "Arrival does not imply victory")
+	ledger.observe_boss(false, 1, false, 1)
+	ledger.mark("unknown")
+	ledger.tick(2000)
+	ledger.pause(3000)
+	ledger.pause(6000)
+	ledger.tick(8000)
+	check(ledger.summary().sessions == 1 and ledger.summary().session_seconds == 3, "Focus notifications are idempotent")
+	ledger = Main.FlightMetrics.new()
+	ledger.store = store
+	ledger.begin(101, 10000)
+	ledger.tick(12000)
+	var report := ledger.summary()
+	check(report.foreground_seconds == 5 and report.session_seconds == 2 and report.sessions == 2, "Exclude background time and retain totals")
+	check(report.FirstBossDefeated and report.ReturnedD1 and not report.ReturnedD7 and not report.has("unknown"), "Restore only known milestones and record exact D1")
+	ledger.pause(13000)
+	ledger.begin(107, 14000)
+	check(ledger.summary().ReturnedD7, "Exact D7 return survives a session break")
+	ledger = Main.FlightMetrics.new()
+	ledger.store = MemoryServices.new()
+	ledger.begin(100, 0)
+	ledger.pause(1000)
+	ledger.begin(108, 2000)
+	check(not ledger.summary().ReturnedD1 and not ledger.summary().ReturnedD7, "Day eight does not imply earlier returns")
 
 func _play_drafts(first: int, second: int) -> void:
 	var sim: RefCounted = Sim.new(Intro.SEED)
@@ -323,6 +359,7 @@ func _check_eligibility() -> void:
 	check(returning.profile.intro_status == "legacy", "A suspended regular run wins over onboarding even without a profile")
 	returning._resume_run()
 	check(returning.sim.snapshot() == regular.snapshot(), "Resuming a regular save stays exact")
+	check(not returning.metrics.summary().FirstRunStarted, "Resume cannot count as a new run")
 	returning.free()
 
 	var skipped := MemoryServices.new()
@@ -330,14 +367,21 @@ func _check_eligibility() -> void:
 	bypass._launch()
 	bypass._show_pause()
 	var lost_race := skipped.read_save(Services.RUN)
+	skipped.refuse_profile = true
+	bypass._new_run()
+	check(not bypass.metrics.summary().FirstFlightSkipped, "A failed skip is excluded")
+	skipped.refuse_profile = false
 	bypass._new_run()
 	check(not bypass.sim.intro_run and bypass.profile.intro_status == "skipped" and bypass.profile.cores == 0, "Skipping an active intro launches regular play with no payment")
+	check(bypass.metrics.summary().FirstFlightSkipped and not bypass.metrics.summary().FirstFlightCompleted, "A saved skip is separate from completion")
+	check(bypass.metrics.summary().FirstRunStarted and not bypass.metrics.summary().SecondRunStarted, "Training launch excluded")
 	skipped.write_atomic(Services.RUN, lost_race)
 	bypass.free()
 	var after_skip := _scene(skipped)
 	check(after_skip._saved_flight().is_empty(), "A stale intro checkpoint cannot undo a committed skip")
 	after_skip._launch()
 	check(not after_skip.sim.intro_run, "The next Launch stays regular after the skip")
+	check(after_skip.metrics.summary().SecondRunStarted, "New committed launch after restart counts once")
 	after_skip.free()
 
 func _check_real_scene() -> void:
@@ -363,6 +407,7 @@ func _check_real_scene() -> void:
 	storage.refuse_run = false
 	storage.refuse_profile = true
 	scene._finish_intro_run()
+	check(not scene.metrics.summary().FirstFlightCompleted, "Failed settlement is not a completion")
 	check(scene.intro_save_pending and scene.profile.cores == 0, "Failed profile write does not credit Cores in memory")
 	scene.free()
 	storage.refuse_profile = false
@@ -374,7 +419,13 @@ func _check_real_scene() -> void:
 	scene._resume_run()
 	check(scene.profile.cores == Intro.REWARD and int(scene.profile.achievement_stats.finished_runs) == 0 and scene.profile.codex.is_empty(), "Repeated settlement grants no extra Cores, awards or Codex progress")
 	var price: int = scene.Catalog.price("hull", 0)
+	check(scene.metrics.summary().FirstFlightCompleted and not scene.metrics.summary().FirstFlightSkipped, "Recovered ejection records completion only")
+	storage.refuse_profile = true
 	scene._buy_intro_plating()
+	check(not scene.metrics.summary().FirstPermanentUpgrade, "Failed purchase excluded")
+	storage.refuse_profile = false
+	scene._buy_intro_plating()
+	check(scene.metrics.summary().FirstPermanentUpgrade, "Saved plating counts")
 	check(scene.profile.cores == Intro.REWARD - price and scene.profile.hangar.hull == 1, "Debrief plating spends real Cores")
 	scene._new_intro_run(true)
 	check(not scene.sim.intro_reward_eligible, "Guide replay uses the same opening with no reward eligibility")
@@ -385,6 +436,7 @@ func _check_real_scene() -> void:
 	check(scene.mode == "intro_results" and scene.sim.intro_ejected and scene.sim.intro_beam_blocked and scene.result_earned_cores == 0 and scene.profile.cores == Intro.REWARD - price, "A successful Aegis lesson still ends at the ejection and a replay pays no duplicate Cores")
 	scene._new_run()
 	check(scene.mode == "playing" and not scene.sim.intro_run and scene.sim.stage == 1 and scene.sim.expedition_active() and scene.sim.meta.hull == 1 and scene.game_speed == 1.0, "Debrief Launch starts the seeded campaign with the purchased plating")
+	check(scene.metrics.summary().FirstAbilityActivated and not scene.metrics.summary().FirstBossReached, "Guided cast counts but the scripted boss does not")
 	print("TRACE second flight: seed %d, world %d, campaign launches %d" % [scene.sim.seed_value, scene.sim.stage, scene.profile.runs])
 	scene.free()
 

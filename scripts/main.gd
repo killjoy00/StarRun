@@ -1,6 +1,8 @@
 extends Node2D
 const Liveries = preload("res://scripts/liveries.gd")
 const Simulation = preload("res://scripts/simulation.gd")
+const FlightMetrics = preload("res://scripts/flight_metrics.gd")
+var metrics := FlightMetrics.new()
 const FirstFlight = preload("res://scripts/first_flight.gd")
 const Services = preload("res://scripts/platform_services.gd")
 const Sound = preload("res://scripts/sound.gd")
@@ -150,6 +152,8 @@ var android_ad_status := "Not configured"
 var remove_ads_store: Node = null
 
 func _ready() -> void:
+	metrics.store = services
+	metrics.begin(FlightMetrics.utc_day(), Time.get_ticks_msec())
 	var saved := services.read_save(Services.PROFILE)
 	# Test doubles may not implement the recovery fields; read them defensively.
 	var profile_recovery := str(services.get("last_recovery")) if services.get("last_recovery") != null else ""
@@ -1704,7 +1708,38 @@ func _show_settings() -> void:
 		Kit.label(box, "Advertising: " + ad_status, 14, Kit.MUTED, true)
 	if is_instance_valid(native_ad_banner) and bool(native_ad_banner.call("privacy_options_required")):
 		_ui_button(box, "Ad privacy choices", _show_ad_privacy_options, "secondary", 44)
-	_focus(_ui_button(box, "Done", _close_sheet, "primary", 52))
+	var actions := HBoxContainer.new()
+	box.add_child(actions)
+	_ui_button(actions, "Flight stats", _show_flight_stats, "secondary", 52, true)
+	_focus(_ui_button(actions, "Done", _close_sheet, "primary", 52, true))
+
+func _show_flight_stats() -> void:
+	_render_base(sheet_base)
+	mode = "settings"
+	var box := _sheet("Flight stats", "On this device", _show_settings, false)
+	var report := metrics.summary()
+	var total := int(report.foreground_seconds)
+	Kit.label(box, "%d sessions · %dm %ds in game" % [report.sessions, total / 60, total % 60], 17, Kit.CYAN, true)
+	var lines := PackedStringArray()
+	for pair in [["Training complete", "FirstFlightCompleted"], ["Training skipped", "FirstFlightSkipped"],
+			["Ability used", "FirstAbilityActivated"], ["Harvester reached", "FirstBossReached"],
+			["Harvester defeated", "FirstBossDefeated"], ["Hangar upgrade", "FirstPermanentUpgrade"],
+			["First run", "FirstRunStarted"], ["Second run", "SecondRunStarted"], ["Day 1 return", "ReturnedD1"], ["Day 7 return", "ReturnedD7"]]:
+		lines.append(("%s   " % ("✓" if report[pair[1]] else "–")) + pair[0])
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = clampf(get_viewport_rect().size.y - 310.0, 70.0, 260.0)
+	box.add_child(scroll)
+	Kit.label(scroll, "\n".join(lines), 16, Kit.TEXT, false)
+	Kit.label(box, "Since tracking began. Copy includes milestones, session times, UTC days and platform. Nothing is sent automatically.", 15, Kit.MUTED, true)
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	_ui_button(row, "Copy report", _copy_flight_stats, "secondary", 48, true)
+	_focus(_ui_button(row, "Back", _show_settings, "primary", 48, true))
+
+func _copy_flight_stats() -> void:
+	DisplayServer.clipboard_set(JSON.stringify(metrics.summary()))
+	_queue_toast("Flight report", "Copied to clipboard.")
 
 func _toggle_row(parent: Node, title: String, detail: String, on: bool, action: Callable) -> void:
 	var row := HBoxContainer.new()
@@ -3361,6 +3396,8 @@ func _finish_intro_run() -> void:
 				intro_save_pending = true
 		if profile.intro_status == "complete":
 			result_earned_cores = int(profile.get("intro_cores", 0))
+	if (sim.won or sim.intro_ejected) and not intro_save_pending and checkpoint_saved:
+		metrics.mark("FirstFlightCompleted")
 	var first_view := mode != "intro_results"
 	_show_intro_results()
 	if first_view:
@@ -3428,6 +3465,7 @@ func _new_run() -> void:
 			profile.intro_status = "available"
 			_queue_toast("Could not start the campaign", "Your first flight is still available.")
 			return
+		metrics.mark("FirstFlightSkipped")
 	if not Progress.artifact_available(profile, str(profile.get("artifact", "standard"))):
 		profile.artifact = "standard"
 	banish_mode = false
@@ -3564,7 +3602,9 @@ func _start_flight(announce: bool = true) -> void:
 	banner_clock = 0.0 if sim.intro_run else 5.0
 	if announce or not sim.intro_run:
 		sound.play("start")
-	_save_run()
+	var saved_start := _save_run()
+	if announce and not sim.intro_run and saved_start:
+		metrics.launch()
 	if sim.rival_retire_pending:
 		_show_rival_retired()
 	elif sim.rival_intro_pending:
@@ -3597,6 +3637,7 @@ func _native_banner_screen() -> String:
 	return mode
 
 func _process(delta: float) -> void:
+	metrics.tick(Time.get_ticks_msec())
 	if is_instance_valid(native_ad_banner):
 		native_ad_banner.call("set_display_for_mode", _native_banner_screen())
 	_advance_toast(delta)
@@ -3650,6 +3691,8 @@ func _process(delta: float) -> void:
 			var had_danger: bool = sim.beam_danger()
 			var fired: int = sim.beams_fired
 			sim.step()
+			if not metrics.facts.has("FirstBossDefeated") and not sim.secret_entered and not sim.endless_enabled:
+				metrics.observe_boss(sim.intro_run, sim.stage, sim.boss_spawned, sim.stage_clears)
 			accumulator -= Simulation.DT
 			if not had_danger and sim.beams_fired > fired and not sim.intro_run and not sim.secret_entered:
 				banner_text = "BEAM PASSED"
@@ -3843,6 +3886,7 @@ func _activate(id: String) -> void:
 	var shield_before: float = sim.shield
 	var lesson := mode == "intro_aegis" and id == "aegis"
 	if (mode == "playing" or lesson) and sim.activate(id):
+		metrics.mark("FirstAbilityActivated")
 		if lesson:
 			_continue_intro_aegis()
 		elif sim.intro_run:
@@ -4038,6 +4082,7 @@ func _buy_hangar_rank(id: String) -> bool:
 			paid[id] -= price
 			_queue_toast("Purchase could not be saved", "Your Cores are still available.")
 			return false
+		metrics.mark("FirstPermanentUpgrade")
 		sound.play("card")
 		return true
 	return false
@@ -4128,7 +4173,15 @@ func _save_run() -> bool:
 		banner_clock = 5.0
 	return false
 
+func _exit_tree() -> void:
+	metrics.pause(Time.get_ticks_msec())
+
 func _notification(what: int) -> void:
+	if is_node_ready():
+		if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST]:
+			metrics.pause(Time.get_ticks_msec())
+		elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]:
+			metrics.begin(FlightMetrics.utc_day(), Time.get_ticks_msec())
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		if mode == "playing":
 			_show_pause()
