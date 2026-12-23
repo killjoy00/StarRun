@@ -64,6 +64,7 @@ static func refit(sim: RefCounted, index: int) -> bool:
 		sim.max_hull += 40
 		sim.max_shield += 40
 		sim.hull = sim.max_hull
+		sim.shield = sim.max_shield
 	else:
 		for gun in (["pulse","seeker"] if index == 0 else ["arc","lance"]):
 			sim.upgrades[gun] += 2

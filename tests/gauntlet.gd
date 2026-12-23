@@ -46,6 +46,9 @@ func _run() -> void:
 				var fork := resume(s)
 				check(Events.refit(fork,pick) and not Events.refit(fork,pick),"One refit per gate")
 				check(fork.upgrades.arc == s.upgrades.arc+int(pick==1)*2 and fork.max_hull == s.max_hull+int(pick==2)*40 and fork.upgrades.pulse == s.upgrades.pulse+int(pick==0)*2,"Independent refit effects")
+				if pick == 2:
+					var tank := resume(fork)
+					check(tank.max_shield == s.max_shield+40 and tank.shield == tank.max_shield and tank.hull == tank.max_hull,"Bulwark refills both enlarged pools")
 			if not Events.refit(s,0): break
 			s = resume(s)
 		if s.stage not in seen:
