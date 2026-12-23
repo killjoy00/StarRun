@@ -3741,7 +3741,9 @@ func _process(delta: float) -> void:
 				chip_damage = 0.0
 		last_hull = sim.hull
 		save_clock += delta
-		if save_clock > (3.0 if sim.intro_run else 10.0):
+		# A critical beam must never compete with periodic filesystem I/O.
+		# Explicit pause, app background and transition saves stay synchronous.
+		if save_clock > (3.0 if sim.intro_run else 10.0) and not warning and not _archive_counter_warning():
 			save_clock = 0
 			_save_run()
 	sound.update(sim, mode, delta)
@@ -4120,6 +4122,7 @@ func _save_profile() -> bool:
 func _save_run() -> bool:
 	if sim != null and (not sim.ended or sim.intro_run):
 		if services.write_atomic(Services.RUN, sim.snapshot()):
+			save_clock = 0.0
 			return true
 		banner_text = "Run could not be saved"
 		banner_clock = 5.0

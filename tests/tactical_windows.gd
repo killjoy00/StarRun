@@ -129,6 +129,36 @@ func run() -> void:
 			var seconds := frames/60.0
 			check(seconds >= 0.8 and frames < 280 and game._combat_speed()==speed and game.sim.hull < game.sim.max_hull,"Real warning length or restoration")
 			print("REAL_WINDOW ",stage," ",speed," ",seconds)
+	for kind in ["sniper","void_lancer"]:
+		for speed in [0.5,1.0,2.0,3.0]:
+			game.sim = Sim.new(624)
+			game.sim.stage = 4 if kind=="void_lancer" else 2
+			game.sim._add_enemy(kind,Vector2(230,170))
+			game.sim.enemies[0].hp = 100000
+			game.sim.heavy_ready_at = 0
+			game.sim.upgrades.pulse = 0
+			game.sim.upgrades.seeker = 0
+			game.game_speed = speed
+			game.mode = "playing"
+			game.save_clock = 10.1
+			game.services.delete_run()
+			game.accumulator = 0
+			game._process(0.2)
+			game.world.queue_redraw()
+			await process_frame
+			if DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
+			check(game.sim.beam_danger() and game.services.read_save(game.Services.RUN).is_empty(),"Defer auto-save through warning")
+			check(game._save_run() and not game.services.read_save(game.Services.RUN).is_empty(),"Explicit suspend writes immediately")
+			game.services.delete_run()
+			game.save_clock = 10.1
+			var frames := 0
+			while game.sim.beams_fired == 0 and frames<280:
+				game._process(1.0/60)
+				frames += 1
+			check(frames>=48 and frames<280 and game._combat_speed()==speed,"Emitter reaction time")
+			check(not game.services.read_save(game.Services.RUN).is_empty(),"Auto-save after impact")
+			print("REAL_WINDOW ",kind," ",speed," ",frames/60.0)
 	game.sim = battle(4)
 	game.game_speed = 3.0
 	game._process(0.1)
