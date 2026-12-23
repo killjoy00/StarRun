@@ -3650,10 +3650,10 @@ func _process(delta: float) -> void:
 			var had_danger: bool = sim.beam_danger()
 			var fired: int = sim.beams_fired
 			sim.step()
+			accumulator -= Simulation.DT
 			if not had_danger and sim.beams_fired > fired and not sim.intro_run and not sim.secret_entered:
 				banner_text = "BEAM PASSED"
 				banner_clock = 1.2
-			accumulator -= Simulation.DT
 			if not had_danger and sim.beam_danger():
 				accumulator = 0.0
 			if previous_signal != sim.signal_status:
