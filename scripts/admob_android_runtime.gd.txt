@@ -13,6 +13,20 @@ var init_listener: OnInitializationCompleteListener
 var pending_form: ConsentForm
 var loaded := false
 var wanted := false
+var entitlement_checked := false
+var ads_removed := false
+
+func set_entitlement_checked(value: bool) -> void:
+	entitlement_checked = value
+	set_display_for_mode(str(host.call("_native_banner_screen")))
+
+func set_ads_removed(value: bool) -> void:
+	ads_removed = value
+	if value:
+		wanted = false
+		_apply_visibility()
+		_remove_banner()
+
 var shown := false
 var consent_started := false
 var status_checked := false
@@ -41,7 +55,7 @@ func diagnostic_status() -> String:
 	return detail
 
 func set_display_for_mode(screen: String) -> void:
-	var next_wanted := screen in ["menu", "results"]
+	var next_wanted := entitlement_checked and not ads_removed and screen in ["menu", "results"]
 	if next_wanted != wanted:
 		wanted = next_wanted
 		_apply_visibility()
@@ -84,7 +98,7 @@ func _consent_success() -> void:
 		_check_consent()
 
 func _eligible_now() -> bool:
-	return is_instance_valid(host) and str(host.call("_native_banner_screen")) in ["menu", "results"]
+	return entitlement_checked and not ads_removed and is_instance_valid(host) and str(host.call("_native_banner_screen")) in ["menu", "results"]
 
 func _form_loaded(form: ConsentForm) -> void:
 	if wanted and _eligible_now():

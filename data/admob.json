@@ -1,7 +1,7 @@
 {
-  "enabled": false,
+  "enabled": true,
   "app_id": "ca-app-pub-1217971050094766~3224267311",
   "banner_unit_id": "ca-app-pub-1217971050094766/2832230127",
-  "notes": "Initial App Store release: no ad SDK requests or sample ads. Remove Ads purchase remains configured at Apple but is not offered until an ad-supported app version is ready. After AdMob approval and physical iPhone QA, re-enable via a separately reviewed update; first IAP must be submitted with that updated app version.",
+  "notes": "Menu and results only after StoreKit and consent checks. Use demo IDs for TestFlight.",
   "test_mode": false
 }

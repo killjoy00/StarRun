@@ -117,9 +117,14 @@ func set_entitlement_checked(value: bool) -> void:
 		_ready()
 
 func set_ads_removed(value: bool) -> void:
-	if not value or ads_removed:
+	if value == ads_removed:
 		return
-	ads_removed = true
+	ads_removed = value
+	if not value:
+		if entitlement_checked:
+			_ready()
+			_start_banner()
+		return
 	loaded = false
 	_apply_visibility()
 	if ad_view != null:

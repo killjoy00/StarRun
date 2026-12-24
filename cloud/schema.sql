@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS backups (
+ slot TEXT PRIMARY KEY, revision TEXT NOT NULL, blob TEXT NOT NULL,
+ updated INTEGER NOT NULL
+);

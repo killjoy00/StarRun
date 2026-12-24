@@ -1,0 +1,17 @@
+name: Backup protocol
+on:
+  pull_request:
+    paths: ['cloud/**', 'scripts/cloud_saves.gd', '.github/workflows/cloud.yml']
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node cloud/check.mjs
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        run: node cloud/check.mjs --live

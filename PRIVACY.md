@@ -1,6 +1,6 @@
 # Star/Run Privacy Policy
 
-**Last updated: November 16, 2026**
+**Last updated: December 24, 2026**
 
 This policy explains how **Star/Run**, the space auto-shooter game, handles information when you play the game and when you use optional services such as Apple Game Center or advertising.
 
@@ -9,6 +9,12 @@ This policy explains how **Star/Run**, the space auto-shooter game, handles info
 Star/Run keeps game progress, purchased in-game upgrades, settings, achievements, saved flights, and Daily Challenge results on your device. Those save files are used to resume the game and remember your progress. You do not need to create a Star/Run account to play.
 
 The game developer does not operate a separate account server to receive those local save files. You can remove locally stored progress by deleting the app and its data using your device's settings. Depending on your device's backup settings, some app data may also be included in backups controlled by your device provider.
+
+## Optional cloud saves
+
+When you enable cloud saves from Settings, Star/Run sends an encrypted copy of your progress, settings, challenge records and saved flight to Cloudflare for storage and recovery. A random identifier links your backups. The service processes your IP address for connection security and rate limiting. Backups are used for game functionality, never advertising. Your private recovery code and store entitlements are excluded from uploads. Anyone with the code can access or delete the backup. We cannot recover a lost code.
+
+The latest backup remains stored until you replace or delete it. Use Settings → Cloud save → Delete cloud backup to remove it. Unlinking or uninstalling alone leaves it stored. Offline play remains available without enabling cloud saves.
 
 ## Optional Apple Game Center
 

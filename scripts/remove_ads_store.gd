@@ -1,6 +1,6 @@
 extends Node
-## The single StoreKit 2 entitlement owner; absent on desktop/web.
-## The verified Apple purchase is the authority. The local profile only
+## StoreKit 2 and Google Play Billing. Absent on desktop/web.
+## The verified store purchase is the authority. The local profile only
 ## suppresses ads while offline for a previously entitled player.
 signal changed
 const PRODUCT_ID := "com.rsm.starrun.remove_ads"
@@ -14,10 +14,75 @@ var product_available := false
 var message := "Connecting to the App Store..."
 var _iap: Node
 var _flow: Object
+var play: Object
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and play != null:
+		play.refresh()
+
+func _process(_delta: float) -> void:
+	if play == null:
+		return
+	var event: String = play.nextEvent()
+	while event != "":
+		_play_event(event)
+		event = play.nextEvent()
+
+func _play_event(event: String) -> void:
+	var payload := event.substr(event.find(":")+1)
+	match event.get_slice(":",0):
+		"price":
+			localized_price = payload
+			product_available = not payload.is_empty()
+		"owned":
+			checked = true
+			owned = true
+			store_ready = true
+			busy = false
+			if host._on_remove_ads_entitled():
+				if not payload.is_empty():
+					play.acknowledge(payload)
+				message = "Ads removed. Thanks for supporting Star/Run."
+			else:
+				message = "Free storage and restore purchases to finish."
+		"absent":
+			checked = true
+			store_ready = true
+			busy = false
+			_revoke_if_absent([])
+			message = "No previous purchase found. One purchase removes banners."
+		"pending":
+			busy = false
+			store_ready = true
+			message = "Payment pending. Google Play will confirm when complete."
+		"cancel":
+			busy = false
+			message = "Purchase cancelled."
+		"unavailable":
+			product_available = false
+			if not owned:
+				message = "Remove Ads is currently unavailable."
+		"retry":
+			busy = false
+			message = "Restore purchases when online to finish confirming payment."
+		_:
+			busy = false
+			message = "Could not verify purchases. Retry when Google Play is available."
+	changed.emit()
+
 
 func initialize(owner: Node, locally_owned: bool) -> void:
 	host = owner
 	owned = locally_owned
+	if OS.get_name() == "Android":
+		if Engine.has_singleton("StarRunBilling"):
+			play = Engine.get_singleton("StarRunBilling")
+			message = "Checking Google Play purchases…"
+			play.refresh()
+		else:
+			message = "Google Play is unavailable."
+		changed.emit()
+		return
 	if OS.get_name() != "iOS":
 		message = "Purchases are available on iPhone."
 		changed.emit()
@@ -134,6 +199,11 @@ func buy() -> void:
 	if not store_ready or not product_available or busy:
 		return
 	busy = true
+	if play != null:
+		message = "Opening Google Play…"
+		changed.emit()
+		play.checkout()
+		return
 	message = "Opening Apple's secure purchase sheet..."
 	changed.emit()
 	var types: Script = load("res://addons/godot-iap/types.gd")
@@ -145,6 +215,12 @@ func buy() -> void:
 	await _iap.request_purchase(props)
 
 func restore() -> void:
+	if play != null and not busy:
+		busy = true
+		message = "Checking Google Play purchases…"
+		changed.emit()
+		play.refresh()
+		return
 	if not store_ready or busy:
 		return
 	busy = true

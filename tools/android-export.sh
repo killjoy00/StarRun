@@ -85,6 +85,24 @@ chmod +x android/build/gradlew
 # screen hardware. Override that requirement without changing screen rotation.
 python3 tools/android-orientation-manifest.py patch android/build/src/main/AndroidManifest.xml
 
+# Compile into the generated template. No native SDKs are added to desktop exports.
+mkdir -p android/build/starrun_java/com/rsm/starrun/billing
+cp tools/StarRunBilling.java android/build/starrun_java/com/rsm/starrun/billing/
+cat >>android/build/build.gradle <<'GRADLE'
+
+android.sourceSets.main.java.srcDir("starrun_java")
+dependencies { implementation 'com.android.billingclient:billing:8.3.0' }
+GRADLE
+python3 - <<'PYTHON'
+from pathlib import Path
+manifest = Path("android/build/src/main/AndroidManifest.xml")
+raw = manifest.read_text()
+assert raw.count("</application>") == 1
+manifest.write_text(raw.replace("</application>", """
+        <meta-data android:name="org.godotengine.plugin.v2.StarRunBilling"
+            android:value="com.rsm.starrun.billing.StarRunBilling"/>
+    </application>"""))
+PYTHON
 mkdir -p build/android
 godot --headless --path . --export-release Android \
   build/android/StarRun.aab 2>&1 | tee "$work/export.log"
@@ -102,6 +120,8 @@ curl --fail --location --retry 3 \
   -o "$bundletool"
 java -jar "$bundletool" dump manifest --bundle=build/android/StarRun.aab --module=base \
   > "$work/compiled-AndroidManifest.xml"
+grep -Fq 'org.godotengine.plugin.v2.StarRunBilling' "$work/compiled-AndroidManifest.xml"
+grep -Fq 'com.android.vending.BILLING' "$work/compiled-AndroidManifest.xml"
 python3 tools/android-orientation-manifest.py verify "$work/compiled-AndroidManifest.xml"
 # Haptics are silently disabled on Android without this permission.
 grep -Fq 'android.permission.VIBRATE' "$work/compiled-AndroidManifest.xml" || {

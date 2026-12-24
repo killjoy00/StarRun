@@ -151,9 +151,24 @@ var toast_clock := 0.0
 var native_ad_banner: Node = null
 var ad_banner_visible := false
 var android_ad_status := "Not configured"
+const Cloud = preload("res://scripts/cloud_saves.gd")
+var cloud: Node
 var remove_ads_store: Node = null
 
 func _ready() -> void:
+	if OS.get_name() in ["iOS", "Android"]:
+		if not Cloud.finish_restore(services):
+			var warning := AcceptDialog.new()
+			add_child(warning)
+			warning.dialog_text = "Restore interrupted. Free storage and reopen Star/Run to finish restoring your save."
+			warning.confirmed.connect(get_tree().quit)
+			warning.popup_centered()
+			set_process(false)
+			set_physics_process(false)
+			return
+		cloud = Cloud.new()
+		add_child(cloud)
+		cloud.setup(self)
 	var saved := services.read_save(Services.PROFILE)
 	# Test doubles may not implement the recovery fields; read them defensively.
 	var profile_recovery := str(services.get("last_recovery")) if services.get("last_recovery") != null else ""
@@ -210,8 +225,6 @@ func _ready() -> void:
 	remove_ads_store = RemoveAdsStore.new()
 	add_child(remove_ads_store)
 	remove_ads_store.changed.connect(_on_remove_ads_store_changed)
-	# Do not offer a purchase that has no benefit in the ad-free first release.
-	# The 0.9.6 TestFlight sandbox build remains pinned to the earlier source.
 	if _ad_monetization_enabled():
 		remove_ads_store.initialize(self, bool(profile.get("remove_ads", false)))
 	game_center.initialize(profile, _save_profile)
@@ -236,7 +249,9 @@ func _ready() -> void:
 
 # iOS purchase gating remains separate from the Android banner configuration.
 func _ad_monetization_enabled() -> bool:
-	var path := "res://data/admob.json"
+	if OS.get_name() not in ["iOS", "Android"]:
+		return false
+	var path := "res://data/admob_android.json" if OS.get_name() == "Android" else "res://data/admob.json"
 	if not FileAccess.file_exists(path):
 		return false
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -246,8 +261,6 @@ func _ad_monetization_enabled() -> bool:
 func _initialize_native_banner() -> void:
 	var platform := OS.get_name()
 	if platform not in ["iOS", "Android"]:
-		return
-	if platform == "iOS" and bool(profile.get("remove_ads", false)):
 		return
 	var cfg_path := "res://data/admob_android.json" if platform == "Android" else "res://data/admob.json"
 	if not FileAccess.file_exists(cfg_path):
@@ -289,23 +302,23 @@ func _show_ad_privacy_options() -> void:
 		native_ad_banner.call("show_privacy_options")
 
 func _on_remove_ads_store_changed() -> void:
-	if OS.get_name() == "iOS" and is_instance_valid(native_ad_banner):
-		native_ad_banner.call("set_entitlement_checked", bool(remove_ads_store.checked))
+	if is_instance_valid(native_ad_banner):
 		native_ad_banner.call("set_ads_removed", bool(remove_ads_store.owned))
-	if mode == "settings":
+		native_ad_banner.call("set_entitlement_checked", bool(remove_ads_store.checked))
+	if mode == "settings" and (cloud == null or not is_instance_valid(cloud.panel) or not cloud.panel.is_inside_tree()):
 		_show_settings()
 
 func _on_remove_ads_entitled() -> bool:
-	# Only called after on-device StoreKit verified an owned non-consumable.
+	# Only native store purchases may grant the non-consumable.
 	profile.remove_ads = true
-	_save_profile()
+	var saved := _save_profile()
 	if is_instance_valid(native_ad_banner):
 		native_ad_banner.call("set_ads_removed", true)
 	_on_ad_banner_visibility(false)
-	return bool(profile.get("remove_ads", false))
+	return saved
 
 func _on_remove_ads_revoked() -> void:
-	# Apple no longer lists the purchase (for example, it was refunded).
+	# The store no longer lists the purchase (for example, it was refunded).
 	profile.remove_ads = false
 	_save_profile()
 	if is_instance_valid(native_ad_banner):
@@ -1005,6 +1018,16 @@ func _sheet(title: String, eyebrow: String = "", dismiss: Callable = Callable(),
 		var entrance := create_tween().set_parallel(true)
 		entrance.tween_property(box, "position:y", 0.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		entrance.tween_property(box, "modulate:a", 1.0, 0.15)
+	if eyebrow == "Settings" and OS.get_name() in ["iOS","Android"]:
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.custom_minimum_size.y = minf(535.0, maxf(100.0,screen.y - inset.top - inset.bottom - 160.0))
+		box.add_child(scroll)
+		var choices := VBoxContainer.new()
+		choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choices.add_theme_constant_override("separation", 12)
+		scroll.add_child(choices)
+		return choices
 	return box
 
 ## A card the whole surface of which is the tap target. Returns its content box.
@@ -1130,6 +1153,8 @@ func _render_base(base: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _show_menu() -> void:
+	if cloud != null and mode != "settings":
+		cloud.auto_backup()
 	mode = "menu"
 	flight_started = false
 	confirm_key = ""
@@ -1696,18 +1721,20 @@ func _show_settings() -> void:
 	_toggle_row(box, "Calmer visuals", "Less glow, fewer effects and no screen shake.", bool(profile.reduced), _toggle_fx)
 	if _desktop_window():
 		_toggle_row(box, "Fullscreen", "Also F11 or Alt+Enter.", bool(profile.get("fullscreen", false)), _toggle_fullscreen)
-	if (OS.get_name() == "iOS" and _ad_monetization_enabled()) or OS.get_environment("STARRUN_IAP_REVIEW_CAPTURE") == "1":
+	if cloud != null and sheet_base == "menu":
+		_ui_button(box, "Cloud save", cloud.show_panel)
+	if _ad_monetization_enabled() or OS.get_environment("STARRUN_IAP_REVIEW_CAPTURE") == "1":
 		var has_ads_removed := bool(profile.get("remove_ads", false))
 		Kit.label(box, "AD-FREE", 16, Kit.CYAN)
 		if has_ads_removed:
-			Kit.label(box, "Banner ads removed for this Apple Account.", 16, Kit.MUTED, true)
+			Kit.label(box, "Banner ads removed for this store account.", 16, Kit.MUTED, true)
 		else:
 			var price := str(remove_ads_store.localized_price) if is_instance_valid(remove_ads_store) else ""
 			var buy_label := "Remove ads" + (" - " + price if not price.is_empty() else "")
 			var purchase_button := _ui_button(box, buy_label, _buy_remove_ads, "secondary", 48)
 			purchase_button.disabled = not is_instance_valid(remove_ads_store) or not bool(remove_ads_store.store_ready) or not bool(remove_ads_store.product_available) or bool(remove_ads_store.busy)
 		var restore_button := _ui_button(box, "Restore purchases", _restore_remove_ads, "ghost", 44)
-		restore_button.disabled = not is_instance_valid(remove_ads_store) or not bool(remove_ads_store.store_ready) or bool(remove_ads_store.busy)
+		restore_button.disabled = not is_instance_valid(remove_ads_store) or (not bool(remove_ads_store.store_ready) and remove_ads_store.play == null) or bool(remove_ads_store.busy)
 		if is_instance_valid(remove_ads_store):
 			Kit.label(box, str(remove_ads_store.message), 14, Kit.MUTED, true)
 	if OS.get_name() == "Android":
