@@ -143,7 +143,13 @@ static func lab_offer(s, rng: RandomNumberGenerator) -> void:
 
 
 static func impact(s, id: String) -> String:
-	if id == "reactor": return "+%d%% power" % (reactor_power(s))
+	var text := activation_text(s,id)
+	var damage := roundi(float(s.tech.get("direct",{}).get(id,0)) + float(s.damage_dealt.get(id,0)))
+	if damage>0: text += "  ·  %d damage" % damage
+	return text
+
+static func activation_text(s, id: String) -> String:
+	if id == "reactor": return "+%d%% power" % reactor_power(s)
 	var times := int(s.tech.uses.get(id,0))
 	if id == "relay": return "%d shield generated" % times
 	if id in ["nursery","assembly","carrier_link","parasite","lance_pod"]: return "%d allies" % times
@@ -268,7 +274,7 @@ static func killed(s, enemy: Dictionary, weapon := "") -> void:
 	if expanded(s) and t.owned.size()<limit(s) and enemy.get("elite_role","")=="leader" and s.stage<=4 and not t.get("elite_w"+str(s.stage),false):
 		t.elite = true
 		t["elite_w"+str(s.stage)] = true
-		s._log("Elite salvage · flight tech at next upgrade")
+		s._log("Elite salvage · flight tech at next eligible upgrade")
 	if t.owned.is_empty(): return
 	if weapon in ["seeker","seeker_blast","volatile"] and "broadside" in t.owned and ready(s,"reload",12):
 		for _i in range(3): missile(s,"broadside")

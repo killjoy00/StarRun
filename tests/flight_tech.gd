@@ -35,6 +35,10 @@ func _initialize() -> void:
 	swarms()
 	weapons()
 	shields()
+	discovery()
+	fleet()
+	inheritance()
+	surges()
 	print("FLIGHT TECH ",checks," checks, ",failures," failures")
 	quit(1 if failures else 0)
 
@@ -202,3 +206,115 @@ func shields() -> void:
 	s._repair_flight(24)
 	Tech.update(s)
 	check(s.tech.uses.capacitor_bank==1,"overheal passes through to arcs")
+
+func discovery() -> void:
+	var s = flight([],2)
+	s.stage = 2
+	var lead := enemy(s)
+	lead.elite_role = "leader"
+	s._damage_enemy(lead,99999,"pulse")
+	check(s.tech.elite and s.cards.is_empty(),"elite cache waits for an ordinary level")
+	s.pending_levels = 1
+	s._offer_cards()
+	check(s.tech.source=="elite" and s.tech.offer!="" and not s.tech.elite,"explicit elite salvage pick")
+	var copy := Sim.new()
+	check(copy.restore(s.snapshot()) and Tech.take(copy,s.tech.offer) and not Tech.take(copy,s.tech.offer),"one cached choice after restore")
+	s = flight([],2)
+	s.stage_transition_queued = true
+	check(s.begin_intermission() and s.tech.blueprint!="" and s.prototype_offers.size()==3,"bonus blueprint retains original hand")
+	check(copy.restore(s.snapshot()) and copy.choose_blueprint() and copy.tech.owned==[s.tech.blueprint],"resume and install blueprint")
+	check(not copy.choose_blueprint() and not copy.choose_prototype(0) and not copy.skip_prototype() and copy.choice_cores==0,"no double reward")
+	check(s.choose_prototype(0) and not s.choose_blueprint(),"regular pick excludes blueprint")
+	s = flight([],1)
+	s.stage = 2
+	s.enable_merchant()
+	s.merchant_next_at = 0
+	check(s._try_merchant_signal() and s.merchant_hail(),"open natural merchant")
+	var deal: String = s.merchant_offers.front().id
+	check(deal.begins_with("tech:") and not s.merchant_preview("tech:fake") and s.merchant_preview(deal),"only offered tech")
+	check(copy.restore(s.snapshot()) and copy.merchant_accept() and not copy.merchant_accept(),"resumed merchant deal exactly once")
+	check(copy.tech.owned==[deal.substr(5)] and copy.max_hull==s.max_hull and copy.max_shield==s.max_shield,"tech trade has no sacrifice")
+	var old = flight()
+	for key in ["version","next","payloads","elite","source","blueprint"]: old.tech.erase(key)
+	old.tech.draft = 2
+	Tech.offer(old)
+	check(old.tech.offer!="" and Tech.extra(old,"merchant")=="" and Tech.limit(old)==6,"prior flight hand rules survive")
+	var gaps := {}
+	for seed in range(8):
+		var run = flight([],seed)
+		run.tech.draft = 2
+		Tech.offer(run)
+		gaps[run.tech.next] = true
+	check(gaps.size()==4,"second opportunity varies across seeds")
+
+func fleet() -> void:
+	var s = flight(["boarding","carrier_link","recycler","assembly","uplink"])
+	var target := enemy(s)
+	s._damage_enemy(target,99999,"pulse")
+	check(s.kills==0 and s.hijacked_ships.size()==1 and s.tech.allies.size()==2 and s.tech.uses.boarding==1,"boarding grants capture and pair, never kill rewards")
+	var victim := enemy(s)
+	for i in range(8): s._damage_enemy(victim,1,"engine_hijacker")
+	check(s.tech.ammo==1,"captured ship hits feed uplink")
+	var b := bullet(s.hijacked_ships[0].p)
+	b.damage = 9999
+	check(s._hijack_intercept(b) and s.tech.allies.size()==3 and s.tech.queue.size()==1,"capture loss launches replacement and mine")
+	s.tick += 400
+	Tech.update(s)
+	Tech.update(s)
+	check(s.tech.allies.is_empty() and s.ion_mines.size()==4,"replacement expires without replacing itself")
+	for i in range(20): Tech.ally(s,"assembly",10)
+	check(s.tech.allies.size()==12,"carrier doubles temporary wing ceiling")
+	s.tick+=20
+	Tech.update(s)
+	Tech.update(s)
+	check(s.ion_mines.size()==14 and s.tech.queue.is_empty() and s.tech.allies.is_empty(),"combined mine cap and finite queue")
+
+func inheritance() -> void:
+	var s = flight(["echo"])
+	s.upgrades.arc = 5
+	s.upgrades.lance = 5
+	s.study = {"damage":{}}
+	enemy(s,270,99999)
+	s.activate("aegis")
+	s._update_weapons()
+	var twins: Array = s.shots.filter(func(x):return x.get("source_tech","")=="echo")
+	for weapon in ["pulse","seeker"]:
+		var originals: Array = s.shots.filter(func(x):return x.weapon==weapon and not x.has("source_tech"))
+		var clones: Array = twins.filter(func(x):return x.weapon==weapon)
+		check(originals.size()>0 and clones.size()==originals.size() and is_equal_approx(clones[0].damage,originals[0].damage*0.35),weapon+" volley copied once")
+	var restored := Sim.new()
+	check(restored.restore(s.snapshot()) and restored.tech.direct.echo==s.study.damage.echo and restored.study.is_empty(),"live damage breakdown persists independently of research")
+	check(s.study.damage.get("echo",0)>0 and s.tech.allies.size()==1,"clone beam damage attributed without recursion")
+	for kind in ["shieldguard","carrier","echo_carrier","missile_bomber","slag_bomber","void_lancer"]:
+		s = flight(["mirror"])
+		s._add_enemy(kind,Vector2(210,300))
+		s.enemies[0].elite_role = "leader"
+		var other := enemy(s)
+		s._damage_enemy(s.enemies[0],999999,"pulse")
+		s.bullets.append(bullet(Tech.position(s,0)))
+		Tech.update(s)
+		match kind:
+			"shieldguard": check(s.bullets.is_empty() and s.shots.size()==3,"copy screen and fan")
+			"carrier","echo_carrier": check(s.tech.allies.size()==2 and s.tech.allies.back().source=="sortie","copy carrier sortie")
+			"missile_bomber": check(s.shots.size()==2 and s.shots[0].weapon=="seeker","copy missile pair")
+			"slag_bomber": check(s.ion_mines.size()==1,"copy bomber mine")
+			"void_lancer": check(other.hp<5000 and s.effects.any(func(x):return x.kind=="lance"),"copy lancer beam")
+
+func surges() -> void:
+	var s = flight(["foundry","broadside","resonance","ice"])
+	Tech.intercepted(s,120)
+	var e := enemy(s)
+	var other := enemy(s,240)
+	Tech.update(s)
+	check(s.shots.size()==12 and s.tech.ammo==84 and s.tech.payloads.size()==84,"saturating salvo is bounded")
+	var restored := Sim.new()
+	check(restored.restore(s.snapshot()) and restored.tech.payloads==s.tech.payloads,"pending manufactured missiles persist")
+	s._shield_flight(30)
+	Tech.update(s)
+	check(s.tech.uses.resonance==1 and e.hp<5000 and other.hp<5000,"resonance pierces")
+	s.emp_left = 2
+	for i in range(5): s._damage_enemy(e,1,"arc")
+	Tech.update(s)
+	check(s.tech.uses.ice==1 and s.tech.queue.is_empty(),"disable and five hits blast once")
+	s._damage_enemy(e,999999,"seeker")
+	check(s.tech.ammo==87 and s.tech.uses.broadside==3,"missile kill reload")

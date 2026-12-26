@@ -1,8 +1,21 @@
 # Flight tech
 
-For a fresh campaign, the third and seventh eligible drafts, then the twelfth and every sixth thereafter, include one optional flight upgrade. Picking it spends that level. A pilot can decline, keep every ordinary option, and pivot later. Rerolling or removing a regular card leaves the featured choice alone. Auto-rank pauses on these hands. Six installations per run is the ceiling.
+On a new campaign flight, look for the first flight-tech option on the third eligible draft. The next one arrives three to six eligible drafts later. Pick it for that level or take a normal card. Rerolls and removals leave the featured choice alone. Auto-rank pauses for these hands. A flight holds up to eight pieces. The tutorial, Daily, Weekly, Gauntlet and Drone Armada use their own rules. Suspended flights retain their existing offers.
 
-A separate seeded draw favors related equipment two times in three when available. It excludes owned pieces and the last three offers. The Mutation Lab uses one of its existing slots to show a new variant for a gun on board. It retains the one-mutation limit. Neither feature changes the trader, the Hangar, or permanent prices.
+## Discovery
+
+- The first eligible elite leader kill each world brings the next offer forward to the next eligible level-up. The choice is marked Elite Salvage. A warp clears unclaimed salvage.
+- A trader can offer tech as the visit’s one deal. No Cores, hull or shield are charged for the tech. The usual trades still have their own terms.
+- An intermission can add a blueprint alongside the three prototype choices. Choose the blueprint, one prototype, or the existing skip payout. Each consumes the entire choice.
+- The offer draw has its own seed, excludes owned parts and the last three offers, and favors compatible gear two times in three when possible. The Mutation Lab retains one mutation per run. The Hangar and permanent prices are unchanged.
+
+## Combat
+
+Afterimage copies the actual Pulse and Seeker volleys and echoes Arc and Lance on their firing cycles at reduced strength. Only the primary fire pass can be copied. Reverse Engineering preserves the fallen leader’s pattern, including guard screens, bomber pairs, mines, carrier sorties and lance beams.
+
+Boarding Party captures up to two eligible fighters, with up to three more via Hijacker. A capture awards the target’s XP once and does not count as a kill. Captured fire feeds Drone Uplink. Carrier Link permits twelve temporary allies. Rapid Assembly replaces expired independent wings and lost captures. A replacement can leave a mine but never replace itself. Recycling Plant with Rapid Assembly allows fourteen mines.
+
+A Foundry can bank 36 missiles, or 96 with Broadside. Clearing at least twelve projectiles together triples production with Broadside. Salvos fire up to twelve at a time. Interception, missile kills and shield overflow can feed other effects. The simulation resolves one generation of secondary bursts per tick, with at most 32 queued positions. Generated missiles and temporary ships expire at warp. Build and debrief report activations and direct damage where attributable. The weapon totals already include that damage.
 
 ## Combinations to discover
 
@@ -10,6 +23,10 @@ These are examples of event interactions. None is a required recipe or an extra 
 
 | Equipment | What the player can do |
 | --- | --- |
+| Boarding Party + Carrier Link | Turn each successful boarding into a captured ship and two fighters. |
+| Blackout + Dead Signal | Trigger blasts from gun hits during jamming windows. |
+| Repair Relay + Resonance | Fire piercing beams with excess healing. |
+| Broadside + Missile Foundry | Clear a dense barrage to bank a large return volley. |
 | Flak + Missile Foundry + Hydra Warheads | Save Flak for a barrage and turn it into splitting missiles. |
 | Guard Drones + Dynamo + Overcharged Shields | Keep shield topped off and turn further defense into lightning. |
 | Repair Relay + Mend + Overcharged Shields | Cast at full hull to send an arc through a group. |
@@ -29,4 +46,8 @@ These are examples of event interactions. None is a required recipe or an extra 
 
 ## Verification
 
-Run `godot --headless --script tests/flight_tech.gd` and `godot --headless --script tests/ui_smoke.gd` after importing. The manual Matched flight tech campaigns workflow runs 1,000 pairs across seven ships, four Hangar levels and three cast policies. Each pair uses the same seed, route preference and ordinary card policy. One pilot takes the first lab option and ordinary cards. The other always takes offered tech and the new lab option if available. The pilots may diverge in combat and later offers. This measures the effect of consistently favoring tech. Use the separate Difficulty experiment for the standard campaign targets.
+Run `godot --headless --script tests/flight_tech.gd` and `godot --headless --script tests/ui_smoke.gd` after import. Run `godot --headless --script tests/tech_sweep.gd -- 0 1 4` for four pairs. The manual Matched flight tech campaigns workflow runs 1,000 pairs across seven ships, four Hangar levels and three casting policies.
+
+Each pair shares a seed, ship, Hangar, casting policy and route preference. The ordinary pilot prioritizes guns and existing systems. The adaptive pilot evaluates the current hand, hull, arsenal and synergies, can refuse tech and considers all acquisition channels. That comparison measures the entire policy. It cannot isolate the effect of any one upgrade.
+
+`tools/tech_study.py` validates outcomes and reports wins, boss fight durations for cleared worlds, peaks, adoption and direct damage. A direction change means accepting an offer with no listed affinity to any previously installed tech. It may still fit a weapon. The strategy checks require repeated effects or substantial output and may overlap. A single run can satisfy several. The standard Difficulty experiment separately gates ordinary campaign balance.

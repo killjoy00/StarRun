@@ -2569,7 +2569,12 @@ func _show_build() -> void:
 		var rule: Dictionary = Catalog.artifact(sim.artifact_id)
 		_info_card(body, "Artifact: " + str(rule.name), str(rule.description), Kit.VIOLET)
 	if not sim.tech.get("owned",[]).is_empty():
-		_section(body, "Flight tech")
+		_section(body, "Flight tech  ·  %d/%d" % [sim.tech.owned.size(), Simulation.Tech.limit(sim)])
+		var live := PackedStringArray()
+		if sim.hijack_capacity()>0: live.append("Captured %d/%d" % [sim.hijacked_ships.size(),sim.hijack_capacity()])
+		if not sim.tech.allies.is_empty(): live.append("Temporary allies %d/%d" % [sim.tech.allies.size(),Simulation.Tech.wing_limit(sim)])
+		if sim.tech.get("ammo",0)>0: live.append("Missiles ready %d" % sim.tech.ammo)
+		if not live.is_empty(): Kit.label(body,"  ·  ".join(live),15,Kit.CYAN,true)
 		for id in sim.tech.owned:
 			var part: Array = Simulation.Tech.PARTS[id]
 			_info_card(body, part[0], part[1] + "  ·  " + Simulation.Tech.impact(sim,id), Kit.VIOLET)
@@ -3097,12 +3102,13 @@ func _show_prototypes() -> void:
 	_save_run()
 	var view := _page(0.95, true, 540.0, 24.0)
 	var step_text := ("World %d prototype" % sim.stage) if sim.skipping_worlds() and sim.stage + 1 < sim.start_world else ("Before the next world" if sim.expedition_active() else "Step 1 of 2")
-	_page_header(view.top, step_text, "Pick a prototype")
+	var blueprint: String = sim.tech.get("blueprint","")
+	_page_header(view.top, step_text, "Choose one upgrade" if blueprint!="" else "Pick a prototype")
 	# This explanation scrolls with the options rather than crowding the
 	# fixed header on a short phone.
 	var currency := "Cores" if sim.challenge.is_empty() else "points"
-	Kit.label(view.body, "Each one has a bonus and a cost. Or skip it for %d %s." % [Simulation.PROTOTYPE_SKIP_CORES,currency], 15, Kit.MUTED, true)
-	var blueprint: String = sim.tech.get("blueprint","")
+	var prompt := "Choose flight tech or one prototype. Or skip both for %d %s." if blueprint!="" else "Each one has a bonus and a cost. Or skip it for %d %s."
+	Kit.label(view.body,prompt % [Simulation.PROTOTYPE_SKIP_CORES,currency],15,Kit.MUTED,true)
 	if blueprint!="":
 		var part: Array = Simulation.Tech.PARTS[blueprint]
 		var special := _tap_card(view.body,_choose_blueprint,Kit.VIOLET)
@@ -3301,6 +3307,8 @@ func _show_results() -> void:
 		_info_card(body, "What killed you", "%s, %d%% of damage taken.\n%s" % [worst[0], roundi(worst[1] / total_taken * 100.0), str(tips.get(worst[2], "Upgrade your defenses."))], Kit.DANGER)
 	var dealt_rows: Array = []
 	var weapon_names := {"pulse":"Pulse", "seeker":"Seekers", "arc":"Arc", "lance":"Lance", "nova":"Nova", "barrage":"Barrage"}
+	for id in sim.tech.get("owned",[]):
+		weapon_names[id] = Simulation.Tech.PARTS[id][0]
 	for key in sim.damage_dealt:
 		var value := float(sim.damage_dealt[key])
 		# Engine damage is listed with the build below.

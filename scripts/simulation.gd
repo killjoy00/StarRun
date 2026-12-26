@@ -4564,9 +4564,15 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String, origin_tech
 		elif weapon == "arc" and evolution_id("arc") == "tempest" and not _engine_priority_target(enemy):
 			_evolution_feedback("tempest", enemy.p)
 	damage_dealt[weapon] = float(damage_dealt.get(weapon, 0.0)) + actual_damage
-	if not study.is_empty() and actual_damage>0:
+	# Source attribution is a breakdown of the same damage, never added to
+	# weapon totals a second time. Store it on the flight for pause and resume.
+	if actual_damage>0 and (not study.is_empty() or origin_tech!=""):
 		var key: String = weapon if origin_tech=="" else origin_tech
-		study.damage[key] = float(study.damage.get(key,0.0)) + actual_damage
+		if not study.is_empty():
+			study.damage[key] = float(study.damage.get(key,0.0)) + actual_damage
+		if origin_tech!="" and Tech.expanded(self):
+			if not tech.has("direct"): tech.direct = {}
+			tech.direct[key] = float(tech.direct.get(key,0.0)) + actual_damage
 	# A strong build can cross the entire capture band in a single hit.
 	# Convert the same enemy instead of requiring a lucky one-tick window.
 	# Only real auto-weapons qualify; ally damage cannot chain captures.

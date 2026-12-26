@@ -268,7 +268,8 @@ func _run() -> void:
 		await process_frame
 		check(scene.mode == "rival_journal" and _contains_text(scene.overlay, "Beaten (1)") and _contains_text(scene.overlay, str(record.name)), "Journal shows the named captain and retirement history")
 		check(scene.reading_panel.get_global_rect().end.y <= logical.y + 1.0 and scene.reading_scroll.size.y > 100, "Journal scroll and footer remain inside the phone display")
-		var merchant := Sim.new(55020)
+		var merchant := Sim.new(55021)
+		merchant.enable_expedition_rules()
 		scene.sim = merchant
 		merchant.enable_merchant()
 		merchant.stage = 2
@@ -284,6 +285,12 @@ func _run() -> void:
 		await process_frame
 		check(scene.mode == "merchant_shop" and _contains_text(scene.overlay, "Quartermaster") and _contains_text(scene.overlay, "Leave without a deal"), "Market displays real offers, an exit and no forced purchase")
 		check(scene.reading_panel.get_global_rect().end.y <= logical.y + 1.0 and scene.reading_scroll.size.y > 100 and _merchant_panels_within_screen(scene.overlay, logical.x), "Merchant trade cards scroll without horizontal clipping on narrow phones")
+		var tech_offer: Dictionary = merchant.merchant_offers[0]
+		check(tech_offer.id.begins_with("tech:") and _contains_text(scene.reading_scroll,tech_offer.name),"quartermaster exposes flight tech")
+		scene._merchant_preview(tech_offer.id)
+		await process_frame
+		check(_contains_text(scene.overlay,"No Cores required") and scene._merchant_trade_name(tech_offer.id)==tech_offer.name,"flight tech confirmation and receipt name")
+		scene._merchant_back()
 		var starting_shield: float = merchant.max_shield
 		scene._merchant_preview("pact")
 		await process_frame
@@ -497,6 +504,15 @@ func _run() -> void:
 	check(scene.mode == "prototype" and scene.sim.prototype_offers == preserved_hand, "Menu/resume must preserve the exact intermission Prototype hand")
 	check(_contains_text(scene.reading_footer, "Skip prototype") and _contains_text(scene.reading_footer, "10 Cores"), "Prototype draft must offer a visible Core alternative")
 	var before_skip: Dictionary = scene.sim.snapshot()
+	scene.sim.tech.blueprint = "carrier_link"
+	scene._show_prototypes()
+	await process_frame
+	var blueprint: Button = scene.overlay.find_child("TechBlueprint",true,false)
+	check(blueprint!=null and blueprint.size.y>=48 and _contains_text(scene.overlay,"Carrier Link"),"alternative flight tech visible")
+	blueprint.pressed.emit()
+	check(scene.mode=="route" and "carrier_link" in scene.sim.tech.owned and scene.sim.prototypes.is_empty(),"blueprint uses the prototype pick")
+	check(scene.sim.restore(before_skip),"restore prototype alternatives")
+	scene._show_prototypes()
 	scene._skip_prototype()
 	check(scene.mode == "route" and scene.sim.prototypes.is_empty() and scene.sim.choice_cores == 10, "Skipping through the UI banks Cores and opens the route")
 	check(scene.sim.restore(before_skip), "UI smoke can restore the original prototype hand to test installing it")
