@@ -126,6 +126,8 @@ var stage_transition_queued := false
 var active_slots: Array = []
 # Fresh regular flights offer player-selected evolution and fusion decisions.
 # Existing suspended flights opt out if their checkpoint lacks the flag.
+const Tech = preload("res://scripts/flight_tech.gd")
+var tech := {}
 var build_choices_active := true
 var weapon_evolutions: Dictionary = {}
 var pending_build_choices: Array = []
@@ -396,7 +398,10 @@ func enable_expedition_rules() -> bool:
 		return false
 	expedition_rules = true
 	destination_rules_version = 1
-	if challenge.is_empty(): income_version = 1
+	if challenge.is_empty():
+		income_version = 1
+		if tech.is_empty() and not intro_run and artifact_id != "drone_armada":
+			tech = Tech.fresh()
 	return true
 
 func expedition_active() -> bool:
@@ -518,6 +523,19 @@ func intro_boss_enraged() -> bool:
 	var core := _boss_core()
 	return not core.is_empty() and float(core.hp) <= float(core.max_hp) * 0.5
 
+func _shield_flight(amount: float) -> void:
+	if tech.is_empty() or "capacitor_bank" not in tech.owned:
+		shield = minf(max_shield,shield+amount)
+	else:
+		Tech.shield_gain(self,amount)
+
+func _repair_flight(amount: float) -> void:
+	if not tech.is_empty() and "relay" in tech.owned and hull+amount>max_hull:
+		var excess := hull+amount-max_hull
+		_shield_flight(excess*0.5)
+		Tech.count(tech,"relay",Tech.charge(tech,"relay",excess,2.0))
+	hull = minf(max_hull,hull+amount)
+
 func step() -> void:
 	if not pending_build_choices.is_empty():
 		_auto_resolve_build_choices()
@@ -551,6 +569,7 @@ func step() -> void:
 			prevented += corrosion_damage
 		else:
 			hull = maxf(0.0, hull - corrosion_damage * hull_damage_multiplier())
+			if not tech.is_empty(): tech.reset = tick
 			damage_taken.corrosion += corrosion_damage
 			if hull <= 0.0 and not _try_second_wind():
 				ended = true
@@ -558,7 +577,7 @@ func step() -> void:
 				return
 			_try_emergency_field()
 	if mend_left > 0.0:
-		hull = minf(max_hull, hull + mend_rate * minf(DT, mend_left))
+		_repair_flight(mend_rate * minf(DT, mend_left))
 		mend_left = maxf(0.0, mend_left - DT)
 	# Rank 2 of the permanent Hangar repair line is a meaningful milestone.
 	# No-Hangar Hard/Insane progression gates remain completely unchanged.
@@ -567,7 +586,7 @@ func step() -> void:
 	if rank_at("repair_bots", 10): repair_rate += 0.70
 	if passive_link_active("field_recovery"): repair_rate *= 1.40
 	if engine_tier("salvage_carrier") >= 1: repair_rate *= 1.06
-	hull = minf(max_hull, hull + repair_rate * DT)
+	_repair_flight(repair_rate * DT)
 	if shield_offline > 0.0:
 		shield_offline = maxf(0.0, shield_offline - DT)
 	else:
@@ -580,7 +599,7 @@ func step() -> void:
 			recharge *= 1.60
 		if _has_prototype("bastion_lattice"):
 			recharge *= 1.85
-		shield = minf(max_shield, shield + recharge)
+		_shield_flight(recharge)
 	_engineer_service_window()
 	for effect in effects:
 		effect.life -= DT
@@ -602,6 +621,8 @@ func step() -> void:
 	_update_weapons()
 	_update_bullets()
 	_update_shots()
+	if not tech.is_empty():
+		Tech.update(self)
 	if intro_run:
 		FirstFlight.after_step(self)
 		return
@@ -889,6 +910,10 @@ func _install_mutation(id: String) -> bool:
 	var spec: Dictionary = Catalog.mutation(id)
 	if spec.is_empty() or not mutations.is_empty() or int(upgrades.get(str(spec.requires), 0)) <= 0 or artifact_id == "drone_armada" or (not daily_day.is_empty() and id not in DAILY_ORIGINAL_MUTATIONS):
 		return false
+	var lab_only := Tech.LAB.any(func(m): return m.id == id)
+	if lab_only:
+		if not Tech.available(self): return false
+		tech.mutation = id
 	mutations.append(id)
 	upgrades[id] = 1
 	effects.append({"kind":"mutation-installed", "mutation":id, "p":ship_position(), "life":1.15, "max_life":1.15, "born":tick})
@@ -1568,7 +1593,7 @@ func _update_build_engines() -> void:
 			for n in range(2 if engine_tier("salvage_carrier") == 3 else 1):
 				var p: Vector2 = origin + Vector2(-26.0 if n == 0 else 26.0, -10.0)
 				shots.append({"p":p, "v":(target.p - p).normalized() * 690.0, "damage":minf(280.0, 26.0 * weapon_power() * (1.0 + float(stage - 1) * 0.25)), "weapon":"escort", "target":int(target.id), "homing":true})
-			hull = minf(max_hull, hull + (4.0 if engine_tier("salvage_carrier") == 3 else 2.5) + (0.5 if pilot_id == "engineer" else 0.0))
+			_repair_flight((4.0 if engine_tier("salvage_carrier") == 3 else 2.5) + (0.5 if pilot_id == "engineer" else 0.0))
 
 # Ranks earn the engine; equipped source abilities (including their fused
 # versions) supply the actual control hardware. No extra slot is required.
@@ -1709,12 +1734,14 @@ func _hijack_intercept(bullet: Dictionary) -> bool:
 		var hit: float = float(bullet.damage) * sqrt(maxf(1.0, stage_damage_scale()))
 		ally.hp -= hit
 		hijack_blocked += 1
+		Tech.intercepted(self,1)
 		prevented += float(bullet.damage)
 		bullet.hp = 0.0
 		effects.append({"kind":"impact", "p":bullet.p, "life":0.25, "max_life":0.25, "born":tick})
 		if ally.hp <= 0.0:
 			hijacked_ships.erase(ally)
 			hijack_lost += 1
+			Tech.retired(self,1)
 			effects.append({"kind":"explosion", "p":ally.p, "life":0.50, "max_life":0.50, "born":tick})
 			_log("HIJACKED %s LOST" % str(ally.kind).replace("_", " ").to_upper())
 		return true
@@ -2002,7 +2029,9 @@ func _prepare_mutation_lab() -> void:
 	while mutation_offers.size() < 3 and not pool.is_empty():
 		var item: Dictionary = pool.pop_at(draw.randi_range(0, pool.size() - 1))
 		mutation_offers.append(str(item.id))
-		codex_seen["card:" + str(item.id)] = true
+	Tech.lab_offer(self,draw)
+	for id in mutation_offers:
+		codex_seen["card:"+id] = true
 	mutation_lab_seen = true
 	intermission_step = "mutation"
 
@@ -2524,6 +2553,7 @@ const AUTO_PICK_ORDER := ["seeker", "pulse", "arc", "lance", "regen", "hull",
 # catch-up priority, but delegate only existing guns, armor or systems.
 # Never consume tools, a new active, an evolution or a fusion decision.
 func repeat_rank_index() -> int:
+	if tech.get("offer","") != "": return -1
 	if not expedition_active() or not challenge.is_empty() or intro_run or stage < 2 or stage > 4:
 		return -1
 	if cards.is_empty() or not pending_build_choices.is_empty() or catch_up_levels > 0 or smuggler_draft_open or hull < 0.40*max_hull:
@@ -2812,6 +2842,11 @@ func advance_stage() -> bool:
 	if intermission_step != "ready" or route_choice not in ["repair", "overclock", "bounty"]:
 		return false
 	signature.clear()
+	if not tech.is_empty():
+		tech.ammo = 0
+		tech.queue.clear()
+		tech.allies.clear()
+		tech.offer = ""
 	stage += 1
 	if not campaign_choreography_active():
 		hijacked_ships.clear()
@@ -3668,6 +3703,7 @@ func _update_guards() -> void:
 	if guard_left <= 0.0:
 		return
 	guard_left = maxf(0.0, guard_left - DT)
+	if guard_left<=0: Tech.retired(self,guard_count)
 	guard_timer -= DT
 	if guard_timer > 0.0:
 		return
@@ -3690,6 +3726,7 @@ func _update_guards() -> void:
 		prevented += float(downed.get("damage", 1.0))
 		effects.append({"kind":"guard-shot", "p":downed.p, "from":guard_position(i), "life":0.18, "max_life":0.18, "born":tick})
 		bullets.remove_at(best)
+		Tech.intercepted(self,1)
 
 func _deploy_ion_mines(count: int, damage: float, radius: float) -> void:
 	var target := _nearest(ship_position())
@@ -3746,6 +3783,7 @@ func _update_support() -> void:
 				shots.append({"p":sentry_origin, "v":(sentry_target.p - sentry_origin).normalized() * 750.0, "damage":12.0 * weapon_power(), "weapon":"escort", "target":int(sentry_target.id)})
 	if escort_left > 0.0:
 		escort_left = maxf(0.0,escort_left-DT)
+		if escort_left<=0: Tech.retired(self,escort_count)
 		escort_timer -= DT
 		if escort_timer <= 0.0 and escort_left > 0.0:
 			escort_timer += 0.48 if artifact_id == "drone_armada" else 0.5
@@ -3779,6 +3817,7 @@ func _update_support() -> void:
 		var kept: Array = []
 		for bullet in bullets:
 			if bullet.p.distance_squared_to(mine.p) <= radius_squared:
+				Tech.intercepted(self,1)
 				prevented += float(bullet.get("damage",0.0))
 			else: kept.append(bullet)
 		bullets = kept
@@ -3866,6 +3905,7 @@ func _hive_screen(count: int) -> void:
 			signature.screen = tick + 60 * (6 - count)
 			prevented += float(b.damage)
 			bullets.erase(b)
+			Tech.intercepted(self,1)
 			for i in range(count):
 				effects.append({"kind":"arc","p":hive_position(i),"to":b.p,"life":0.16,"max_life":0.16,"born":tick})
 			_signature_cue(b.p)
@@ -4044,6 +4084,8 @@ func weapon_power() -> float:
 		power *= 1.25
 	# Bulwark: 15% more damage. Its damage reduction kept it alive in World 1
 	# but it still lost later worlds on kill speed (1 of 8 mid-Hangar wins).
+	if not tech.is_empty() and "reactor" in tech.owned:
+		power *= 1.0 + 0.03*mini(10,int((tick-int(tech.reset))/180))
 	if ship_id == "bulwark":
 		power *= BULWARK_DAMAGE
 	power *= vanguard_veteran_bonus()
@@ -4188,6 +4230,8 @@ func _update_bullets() -> void:
 			continue
 		var hit_radius := 18.0 if bullet.kind == "ordnance" else (13.0 if bullet.kind in ["mine", "slag"] else 10.0)
 		if bullet.p.distance_squared_to(ship) < hit_radius * hit_radius and int(bullet.get("hp", 1)) > 0:
+			if aegis_left>0 or (barrier_left>0 and _is_small_shot(str(bullet.kind))):
+				Tech.intercepted(self,1)
 			if not (barrier_left > 0.0 and _is_small_shot(str(bullet.kind))):
 				_hit(bullet.damage, "hazard" if bullet.kind in ["mine", "slag"] else bullet.kind, "rival" if str(bullet.get("source","")) == "rival" else ("Molten slag" if bullet.kind == "slag" else ("Proximity mine" if bullet.kind == "mine" else str(bullet.source))))
 			bullet.p.y = HEIGHT + 100
@@ -4258,6 +4302,7 @@ func _update_shots() -> void:
 						if float(bullet.get("hp", 1)) > 0.0 and bullet.p.distance_squared_to(shot.p) < 28.0 * 28.0:
 							bullet.hp -= shot.damage
 							if bullet.hp <= 0.0:
+								Tech.intercepted(self,1)
 								effects.append({"kind":"explosion", "p":bullet.p, "life":0.30, "max_life":0.30, "born":tick})
 							struck = true
 							break
@@ -4341,7 +4386,7 @@ func _evolution_on_weapon_hit(enemy: Dictionary, damage: float, weapon: String) 
 		elif evolution_id("lance") == "lifeline" and evolution_lifeline_tick != tick:
 			evolution_lifeline_tick = tick
 			var old_shield: float = shield
-			shield = minf(max_shield, shield + minf(8.0, damage * 0.08))
+			_shield_flight(minf(8.0, damage * 0.08))
 			if shield > old_shield + 0.001:
 				_evolution_feedback("lifeline", ship_position())
 	elif weapon == "seeker" and evolution_id("seeker") == "interceptor" and float(enemy.get("evo_intercept_ready", 0.0)) <= time:
@@ -4494,6 +4539,8 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 			_convert_hijacked_ship(enemy, capacity)
 			return
 	enemy.hp -= amount
+	if not tech.is_empty() and actual_damage>0.0 and weapon in ["pulse","seeker","arc","lance","escort"]:
+		Tech.hit(self,weapon,enemy.p)
 	if weapon in ["pulse", "seeker", "arc", "lance"]:
 		_evolution_on_weapon_hit(enemy, actual_damage, weapon)
 	if actual_damage > 0.0 and weapon in ["pulse", "seeker", "arc", "lance"] and _engine_priority_target(enemy):
@@ -4521,6 +4568,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		return
 	if not bool(enemy.get("no_reward", false)):
 		kills += 1
+		if not tech.is_empty(): Tech.killed(self,enemy)
 		if not str(enemy.kind).begins_with("boss") and enemy.kind != "archive_courier":
 			_engine_charge_salvage(1.0 + (0.20 if pilot_id == "scavenger" else 0.0) + (0.15 if _has_prototype("salvage_charter") else 0.0))
 	# Ace rewards rapid, accurate auto-weapon kills with a visible crossfire
@@ -4576,7 +4624,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		pilot_procs.scavenger += 1
 		_log("SCRAP STORM - salvaged wreckage discharged")
 	if not bool(enemy.get("no_reward", false)):
-		hull = minf(max_hull, hull + passive_bonus("field_medic", 0.10, 0.25, 0.50))
+		_repair_flight(passive_bonus("field_medic", 0.10, 0.25, 0.50))
 	if enemy.kind == "boss_module":
 		if str(enemy.get("role", "")) in ["launch_bay","vent"] and counter_open():
 			_finish_window(true)
@@ -4736,6 +4784,13 @@ func _hit(amount: float, kind: String, source: String) -> void:
 	var had_shield := shield > 0.0
 	shield -= shield_damage
 	var hull_damage := reduced - shield_damage
+	if not tech.is_empty():
+		if hull_damage > 0.0 or (kind == "void" and reduced > 0): tech.reset = tick
+		if shield_damage>0 and "rebound" in tech.owned:
+			for _i in range(mini(3,Tech.charge(tech,"rebound",shield_damage,20))):
+				Tech.enqueue(self,"rebound",ship_position())
+		if had_shield and shield<=0 and "nursery" in tech.owned and Tech.ready(self,"nursery",240):
+			for _i in range(2): Tech.ally(self,"nursery",360)
 	hull = maxf(0.0, hull - hull_damage * hull_damage_multiplier())
 	effects.append({"kind": "hull-hit" if hull_damage > 0 else "shield-hit", "p": ship_position(), "life": 0.22, "max_life": 0.22, "born": tick})
 	damage_taken[kind] = float(damage_taken.get(kind, 0.0)) + reduced
@@ -4753,6 +4808,7 @@ func _hit(amount: float, kind: String, source: String) -> void:
 		# or XP) after an actual survivable shield break. World 1 is unchanged.
 		if stage >= 2 and "shieldstorm" in active_slots and not shieldstorm_pulse_used and hull > 0.0:
 			shieldstorm_pulse_used = true
+			Tech.intercepted(self,bullets.size())
 			for bullet in bullets:
 				prevented += float(bullet.get("damage", 0.0))
 			beams_cancelled += charges.size()
@@ -4802,6 +4858,7 @@ func _try_emergency_field() -> void:
 func activate(ability: String) -> bool:
 	if ended or stage_transition_queued or secret_intro_pending or not intermission_step.is_empty() or not cards.is_empty() or ability not in active_slots or not cooldowns.has(ability) or int(upgrades.get(ability, 0)) <= 0 or cooldowns[ability] > 0.0:
 		return false
+	var prior_bullets := bullets.size()
 	ability_uses += 1
 	if intro_run and ability == "aegis":
 		intro_aegis_prompt = false
@@ -4822,12 +4879,12 @@ func activate(ability: String) -> bool:
 		cooldowns[ability] *= 1.0 - meta.opening_charge * 0.10
 		stage_casts[ability] = true
 	cooldown_totals[ability] = cooldowns[ability]
-	hull = minf(max_hull, hull + meta.cast_repair)
+	_repair_flight(meta.cast_repair)
 	aftercast_left = 4.0
-	shield = minf(max_shield, shield + meta.reserve_shield * 5 + max_shield * passive_bonus("shield_surge", 0.0075, 0.025, 0.05))
+	_shield_flight(meta.reserve_shield * 5 + max_shield * passive_bonus("shield_surge", 0.0075, 0.025, 0.05))
 	if artifact_id == "custodian_core" and daily_day.is_empty():
 		var shield_before: float = shield
-		shield = minf(max_shield, shield + max_shield * 0.08)
+		_shield_flight(max_shield * 0.08)
 		var recovered: float = shield - shield_before
 		if recovered > 0.001:
 			effects.append({"kind":"custodian-shield","p":ship_position(),"amount":recovered,"ability":ability,"life":0.85,"max_life":0.85,"born":tick})
@@ -4861,6 +4918,7 @@ func activate(ability: String) -> bool:
 			_log("TACTICAL COUNTERBATTERY - %d enemies jammed" % suppressed)
 	if not fusion_spec(ability).is_empty():
 		_activate_fusion(ability, effect_strength)
+		Tech.cast(self,prior_bullets-bullets.size())
 		if ability in ["ghost_signal", "stasis_lock"]:
 			_try_hijack(true)
 		return true
@@ -4875,7 +4933,7 @@ func activate(ability: String) -> bool:
 					imminent = true
 					break
 		if imminent:
-			shield = minf(max_shield, shield + (18.0 if stage >= 2 else 14.0) * effect_strength)
+			_shield_flight((18.0 if stage >= 2 else 14.0) * effect_strength)
 			cooldowns[ability] *= 0.75
 			cooldown_totals[ability] = cooldowns[ability]
 			effects.append({"kind":"timed-counter", "p":ship_position(), "life":0.65, "max_life":0.65, "born":tick})
@@ -4914,7 +4972,7 @@ func activate(ability: String) -> bool:
 			shield_offline = 0.0
 			_log("Repair restarted your shield")
 		if upgrades.mend >= 5:
-			shield = minf(max_shield, shield + 15)
+			_shield_flight(15)
 	elif ability == "flak":
 		var close_call := false
 		for bullet in bullets:
@@ -4926,7 +4984,7 @@ func activate(ability: String) -> bool:
 		bullets = bullets.filter(func(b): return b.kind not in ["ordnance", "mine", "slag"])
 		prevented += stopped * 12.0
 		if stopped > 0 and close_call:
-			shield = minf(max_shield, shield + (16.0 if stage >= 2 else 10.0) * effect_strength)
+			_shield_flight((16.0 if stage >= 2 else 10.0) * effect_strength)
 			cooldowns[ability] *= 0.90
 			cooldown_totals[ability] = cooldowns[ability]
 			effects.append({"kind":"timed-counter", "p":ship_position(), "life":0.65, "max_life":0.65, "born":tick})
@@ -4949,7 +5007,7 @@ func activate(ability: String) -> bool:
 			else:
 				remaining.append(bullet)
 		bullets = remaining
-		shield = minf(max_shield, shield + absorbed * (2.0 + upgrades.deflector * 0.5))
+		_shield_flight(absorbed * (2.0 + upgrades.deflector * 0.5))
 		prevented += absorbed * 1.5
 		_return_fire(defended)
 	elif ability == "strike":
@@ -4982,7 +5040,7 @@ func activate(ability: String) -> bool:
 		barrier_left = (6.0 + upgrades.barrier * 0.75) * effect_strength
 	elif ability == "capacitor":
 		shield_offline = 0.0
-		shield = minf(max_shield, shield + (30.0 + upgrades.capacitor * 15.0) * effect_strength)
+		_shield_flight((30.0 + upgrades.capacitor * 15.0) * effect_strength)
 	elif ability == "focus":
 		focus_left = (6.0 + upgrades.focus * 0.6) * effect_strength
 	elif ability == "decoy":
@@ -5009,7 +5067,7 @@ func activate(ability: String) -> bool:
 			var before: float = float(damage_dealt.get("siphon", 0.0))
 			_damage_enemy(target, (75.0 + upgrades.siphon * 38.0 + boss_bonus) * effect_strength, "siphon")
 			var actual: float = maxf(0.0, float(damage_dealt.get("siphon", 0.0)) - before)
-			hull = minf(max_hull, hull + minf(25.0 * effect_strength, actual * 0.30))
+			_repair_flight(minf(25.0 * effect_strength, actual * 0.30))
 	elif ability == "overload":
 		var remaining: Array = []
 		var detonated := 0
@@ -5034,6 +5092,7 @@ func activate(ability: String) -> bool:
 	elif ability == "salvage":
 		salvage_left = (10.0 + upgrades.salvage * 1.0) * effect_strength
 		salvage_window_cores = 0
+	Tech.cast(self,prior_bullets-bullets.size())
 	if ability in ["jammer", "emp", "decoy"]:
 		_try_hijack(true)
 	if ability not in ["aegis", "nova", "ion_mine"]:
@@ -5057,12 +5116,12 @@ func _activate_fusion(id: String, strength: float) -> void:
 						break
 			visual["counter"] = counter_window
 			if counter_window:
-				shield = minf(max_shield, shield + 40.0 * strength)
-				hull = minf(max_hull, hull + 12.0 * strength)
+				_shield_flight(40.0 * strength)
+				_repair_flight(12.0 * strength)
 				cooldowns[id] *= 0.65
 				_log("Nova Guard blocked incoming fire")
 			aegis_left = maxf(aegis_left, minf((3.8 if counter_window else 2.4) * strength, maxf(0.0, cooldowns[id] - 1.5)))
-			shield = minf(max_shield, shield + 28.0 * strength)
+			_shield_flight(28.0 * strength)
 			beams_cancelled += charges.size()
 			charges.clear()
 			prevented += bullets.reduce(func(sum, b): return sum + float(b.damage), 0.0)
@@ -5080,7 +5139,7 @@ func _activate_fusion(id: String, strength: float) -> void:
 			bullets.clear()
 			charges.clear()
 			shield_offline = 0.0
-			shield = minf(max_shield, shield + 45.0 * strength)
+			_shield_flight(45.0 * strength)
 			aegis_left = maxf(aegis_left, minf(3.3 * strength, maxf(0.0, cooldowns[id] - 1.5)))
 			_log("Shieldstorm cleared bullets and refilled shield")
 		"railstorm":
@@ -5101,7 +5160,7 @@ func _activate_fusion(id: String, strength: float) -> void:
 			mend_left = 6.0
 			mend_rate = (62.0 * strength) / mend_left
 			shield_offline = 0.0
-			shield = minf(max_shield, shield + 65.0 * strength)
+			_shield_flight(65.0 * strength)
 			barrier_left = maxf(barrier_left, 4.0 * strength)
 			corrosion_left = 0.0
 			heat_left = 0.0
@@ -5123,7 +5182,7 @@ func _activate_fusion(id: String, strength: float) -> void:
 				visual.targets.append(target.p)
 				var dealt: float = minf(float(target.hp), 175.0 * strength)
 				_damage_enemy(target, dealt, "siphon")
-				hull = minf(max_hull, hull + dealt * 0.55)
+				_repair_flight(dealt * 0.55)
 		"prism_focus":
 			focus_left = maxf(focus_left, 9.0 * strength)
 			var kept: Array = []
@@ -5150,7 +5209,7 @@ func _activate_fusion(id: String, strength: float) -> void:
 			_return_fire(defended)
 			var absorbed := bullets.filter(func(b): return _is_small_shot(str(b.kind))).size()
 			bullets = bullets.filter(func(b): return not _is_small_shot(str(b.kind)))
-			shield = minf(max_shield, shield + absorbed * 3.5 * strength)
+			_shield_flight(absorbed * 3.5 * strength)
 			prevented += absorbed * 2.0
 			for n in range(mini(12, absorbed)):
 				var target: Dictionary = _nearest(ship_position())
@@ -5387,6 +5446,7 @@ func _offer_cards(consume_level: bool = true) -> void:
 			if card.tag == "ABILITY" and upgrades[card.id] == 0 and not _can_learn_active(str(card.id)):
 				continue
 			pool.append(card.duplicate(true))
+	var catch_up_hand := catch_up_levels > 0
 	if consume_level and catch_up_levels > 0:
 		catch_up_levels -= 1
 		level += 1
@@ -5451,6 +5511,7 @@ func _offer_cards(consume_level: bool = true) -> void:
 		smuggler_draft_open = true
 	if consume_level:
 		pending_levels -= 1
+		if not tech.is_empty() and not catch_up_hand and not cards.any(func(c): return c.tag == "RECOVERY"): Tech.offer(self)
 	for card in cards:
 		if str(card.tag) != "RECOVERY":
 			codex_seen["card:" + str(card.id)] = true
@@ -5481,6 +5542,7 @@ func skip_cards() -> bool:
 	skips_left -= 1
 	hull = minf(max_hull, hull + 12 + meta.skip_patch * 6)
 	smuggler_draft_open = false
+	if not tech.is_empty(): tech.offer = ""
 	cards.clear()
 	return true
 
@@ -5555,6 +5617,7 @@ func _choose_card(index: int) -> bool:
 			_engine_cue(engine_id, true, ship_position())
 			_log(str(spec.name).to_upper() + " ONLINE")
 	smuggler_draft_open = false
+	if not tech.is_empty(): tech.offer = ""
 	cards.clear()
 	return true
 
@@ -5639,6 +5702,7 @@ func snapshot() -> Dictionary:
 		var old_procs: Dictionary = engine_procs.duplicate(true)
 		old_procs.erase("hijacker")
 		state["engine_procs"] = old_procs
+	if not tech.is_empty(): state.tech = tech
 	return state.duplicate(true)
 
 func restore(state: Dictionary) -> bool:
@@ -5659,6 +5723,7 @@ func restore(state: Dictionary) -> bool:
 				set(key, state[key].duplicate(true))
 			else:
 				set(key, state[key])
+	if not state.has("tech"): tech.clear()
 	if not state.has("challenge"): challenge.clear()
 	if not state.has("mastery_events"): mastery_events = 0
 	if not state.has("auto_rank"): auto_rank = false

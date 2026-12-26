@@ -1,4 +1,5 @@
 extends Node2D
+const Tech = preload("res://scripts/flight_tech.gd")
 const Liveries = preload("res://scripts/liveries.gd")
 ## Material ship art, parallax debris, banking and layered combat VFX.
 const Arsenal = preload("res://scripts/arsenal_art.gd")
@@ -1121,6 +1122,7 @@ func _draw_spectacle_feedback() -> void:
 		elif kind in ["mutation-installed", "mutation-proc"]:
 			var id: String = str(cue.mutation)
 			var family := "pulse" if id in ["piercing_pulse", "ricochet_pulse"] else ("seeker" if id in ["split_seeker", "breach_seeker"] else ("arc" if id in ["arc_reactor", "grounding_arc"] else "lance"))
+			if id == sim.tech.get("mutation",""): family = id.get_slice("_",0)
 			var tint := CYAN if family == "pulse" else (AMBER if family == "seeker" else (Color("bc9eff") if family == "arc" else Color("f1e8ff")))
 			var size := 42.0 + age * (44.0 if kind == "mutation-installed" else 28.0)
 			draw_arc(p, size, 0, TAU, 40, Color(tint, alpha * 0.90), 2.8, true)
@@ -1141,7 +1143,7 @@ func _draw_spectacle_feedback() -> void:
 					var axis := Vector2.from_angle(TAU * float(i) / 4.0 + PI * 0.25)
 					draw_line(p + axis * (ring - 9.0), p + axis * (ring + 11.0), Color(tint, alpha * 0.70), 2.2, true)
 			if kind == "engine-online":
-				draw_string(ThemeDB.fallback_font, p + Vector2(-86.0, -84.0), "ENGINE ONLINE", HORIZONTAL_ALIGNMENT_LEFT, 174, 17, Color(tint, alpha))
+				draw_string(ThemeDB.fallback_font, p + Vector2(-86.0, -84.0), ("TECH ONLINE" if Tech.PARTS.has(engine) else "ENGINE ONLINE"), HORIZONTAL_ALIGNMENT_LEFT, 174, 17, Color(tint, alpha))
 		elif kind == "evolution-proc":
 			# A restrained, legible payoff cue: one ring and one short label.
 			# At 3x the animation uses real seconds, not accelerated simulation.
@@ -1504,6 +1506,15 @@ func _draw_hijacked_ships() -> void:
 		draw_string(ThemeDB.fallback_font, p+Vector2(-43,50), role.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 86, 12, tint)
 
 func _draw_support() -> void:
+	for i in range(sim.tech.get("allies",[]).size()):
+		var unit: Dictionary = sim.tech.allies[i]
+		var p := Tech.position(sim,i)
+		var tint := Color("c2a2ff") if unit.source == "echo" else (AMBER if unit.source == "mirror" else CYAN)
+		var hull := PackedVector2Array([p+Vector2(0,-16),p+Vector2(13,10),p+Vector2(0,5),p+Vector2(-13,10)])
+		draw_colored_polygon(hull,Color(tint,0.32))
+		FusionArt.outline(self,hull,tint,1.6)
+		draw_line(p+Vector2(0,8),p+Vector2(0,18),tint,2.5,true)
+		draw_arc(p,20,-PI/2,TAU*clampf(float(unit.end-sim.tick)/unit.duration,0,1)-PI/2,24,Color(tint,0.6),1.5,true)
 	# Engineer's field sentry is a visible ship-mounted turret, separate from
 	# the ordinary Wing Drone visuals and their individual firing timers.
 	if sim.sentry_left > 0.0:

@@ -1,0 +1,63 @@
+name: Matched flight tech campaigns
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  campaigns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/install-godot.sh
+      - run: godot --headless --editor --import --quit
+      - name: Play 40 matched pairs on four workers
+        run: |
+          set -euo pipefail
+          pids=()
+          for n in {0..3}; do
+            i=$((4*${{ matrix.shard }}+n))
+            godot --headless --script tests/tech_sweep.gd -- "$i" 100 1000 > "$i.log" 2>&1 &
+            pids+=("$!")
+          done
+          result=0
+          for pid in "${pids[@]}"; do wait "$pid" || result=1; done
+          cat *.log
+          if grep -Eq 'SCRIPT ERROR:|ERROR:' *.log; then exit 1; fi
+          test "$(grep -h '^ROW ' *.log | wc -l)" -eq 80
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tech-${{ matrix.shard }}
+          path: '*.log'
+  summary:
+    needs: campaigns
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tech-*
+          merge-multiple: true
+      - name: Validate coverage and compare outcomes
+        run: |
+          python3 - <<'PY'
+          import json, glob, collections
+          rows = [json.loads(line[4:]) for path in glob.glob("*.log") for line in open(path) if line.startswith("ROW ")]
+          assert len(rows) == len(set((r["seed"],r["style"]) for r in rows)) == 2000
+          for policy in ("never","on_cooldown","timed","all"):
+              for share in (0,8,32,100):
+                  for style in ("baseline","tech"):
+                      group = [r for r in rows if r["share"] == share and r["style"] == style and policy in ("all",r["policy"])]
+                      print(policy,share,style,len(group),"wins",sum(r["won"] for r in group),"world 1 clears",sum(r["clears"]>0 for r in group))
+          builds = collections.Counter(tuple(sorted(r.get("tech",[]))) for r in rows if len(r.get("tech",[]))>=2)
+          print("Distinct multi-part builds",len(builds))
+          assert len(builds)>=15
+          for part in sorted({k for r in rows for k in r.get("tech",[])}):
+              flights = [r for r in rows if part in r.get("tech",[])]
+              print(part,len(flights),"activated",sum(r["uses"].get(part,0)>0 for r in flights) if part!="reactor" else "passive")
+          PY

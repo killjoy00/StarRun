@@ -417,9 +417,27 @@ func _run() -> void:
 		check(scene.mode == "playing" and scene.sim.choice_cores == core_before + 5, "The maxed draft Core reward works through the actual UI action")
 		scene.sim.cards.clear()
 		scene._new_run()
+		scene.sim.meta.extra_card = 1
+		scene.sim.tech.draft = 2
+		scene.sim.pending_levels = 1
+		scene.sim._offer_cards()
+		scene._show_cards(false)
+		await process_frame
+		await process_frame
+		var tech_pick: Button = scene.reading_scroll.find_child("FlightTech",true,false)
+		var part_id: String = scene.sim.tech.offer
+		check(tech_pick != null and tech_pick.size.y>=48 and scene.card_buttons.size()==4,"flight tech plus all normal picks")
+		check(scene.card_buttons[3].get_global_rect().end.y<=scene.reading_scroll.get_global_rect().end.y+1.0,"featured draft fits without scrolling")
+		scene.draft_guard = 0.3
+		tech_pick.pressed.emit()
+		check(scene.mode=="cards" and scene.sim.tech.owned.is_empty(),"tech honors guard")
+		scene.draft_guard = 0
+		tech_pick.pressed.emit()
+		check(scene.mode=="playing" and scene.sim.tech.owned==[part_id] and scene.sim.cards.is_empty(),"selecting tech resumes flight")
 		check(scene.sim.ship_id == "lancer" and scene.sim.pilot_id == "daredevil" and scene.sim.upgrades.lance >= 1, "A new flight must use the equipped hull and pilot")
 		scene._show_build()
 		await process_frame
+		check(_contains_text(scene.reading_scroll,Sim.Tech.PARTS[part_id][0].to_upper()),"Build includes installed tech")
 		check(scene.mode == "build", "Build inspection must pause combat and show equipped modules")
 		check(_contains_text(scene.reading_scroll, "Active abilities"), "Build should show equipped buttons before the optional long equipment list")
 		check(scene.reading_panel.get_global_rect().end.y <= logical.y and scene.reading_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "Build summary must fit and wrap on mobile")

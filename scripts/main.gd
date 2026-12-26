@@ -2230,6 +2230,14 @@ func _resume_after_build_choice() -> void:
 	accumulator = -0.25
 	_save_run()
 
+func _take_tech(id: String) -> void:
+	if mode != "cards" or draft_guard > 0.0 or banish_mode or not Simulation.Tech.take(sim,id):
+		return
+	_clear_overlay()
+	mode = "playing"
+	accumulator = -0.25
+	_save_run()
+
 func _show_cards(play_sound: bool = true, arrival_notice: String = "") -> void:
 	mode = "cards"
 	_save_run()
@@ -2257,6 +2265,20 @@ func _show_cards(play_sound: bool = true, arrival_notice: String = "") -> void:
 			Kit.label(top, recommendation, 15, Kit.TEXT, true)
 		elif sim.intro_picks.is_empty():
 			Kit.label(top, "These weapons fire automatically.", 15, Kit.MUTED, true)
+	elif not str(sim.tech.get("offer","")).is_empty():
+		var id: String = sim.tech.offer
+		var part: Array = Simulation.Tech.PARTS[id]
+		var choice := _tap_card(body, _take_tech.bind(id), Kit.VIOLET, true)
+		choice.button.name = "FlightTech"
+		choice.button.tooltip_text = "Choose this instead of one of the cards below."
+		var match_name := ""
+		for partner in part[2]:
+			if partner in sim.tech.owned:
+				match_name = Simulation.Tech.PARTS[partner][0]
+				break
+		var heading: String = "FLIGHT TECH  ·  " + part[0] if match_name.is_empty() else part[0] + "  ·  Pairs with " + match_name
+		Kit.label(choice.content, heading, 17, Kit.VIOLET, true)
+		Kit.label(choice.content, part[1], 15, Kit.TEXT, true)
 	else:
 		var names := PackedStringArray()
 		for slot in sim.active_slots:
@@ -2541,16 +2563,24 @@ func _show_build() -> void:
 		var total := mini(int(goal[1]),Liveries.progress(profile,sim.ship_id)+int(sim.mastery_events))
 		_info_card(body,"Mastery · %d/%d" % [total,goal[1]],str(goal[0])+". Progress banks at debrief.",Kit.AMBER)
 		if sim.expedition_active() and sim.stage <= 4:
-			_toggle_row(body,"Auto-rank","Worlds 2–4 this flight. Prefer existing guns, then defenses and systems. New abilities, fusions, evolutions, mutations and low hull still pause.",sim.auto_rank,_toggle_auto_rank)
+			_toggle_row(body,"Auto-rank","Worlds 2–4 this flight. Prefer existing guns, then defenses and systems. New abilities, fusions, evolutions, mutations, flight tech and low hull still pause.",sim.auto_rank,_toggle_auto_rank)
 	if sim.artifact_id != "standard":
 		var rule: Dictionary = Catalog.artifact(sim.artifact_id)
 		_info_card(body, "Artifact: " + str(rule.name), str(rule.description), Kit.VIOLET)
+	if not sim.tech.get("owned",[]).is_empty():
+		_section(body, "Flight tech")
+		for id in sim.tech.owned:
+			var part: Array = Simulation.Tech.PARTS[id]
+			_info_card(body, part[0], part[1] + "  ·  " + Simulation.Tech.impact(sim,id), Kit.VIOLET)
 	if not sim.mutations.is_empty():
 		_section(body, "Mutated weapons")
 		for mutation_id in sim.mutations:
 			var mutation: Dictionary = Catalog.mutation(str(mutation_id))
 			if not mutation.is_empty():
-				_info_card(body, str(mutation.name), str(mutation.description), Kit.VIOLET)
+				var detail: String = mutation.description
+				if mutation_id == sim.tech.get("mutation",""):
+					detail += "  ·  " + Simulation.Tech.impact(sim,mutation_id)
+				_info_card(body, str(mutation.name), detail, Kit.VIOLET)
 	if not sim.weapon_evolutions.is_empty():
 		_section(body, "Weapon specializations")
 		for weapon in sim.weapon_evolutions:
@@ -3283,6 +3313,8 @@ func _show_results() -> void:
 		build_lines.append("Pair: " + str(link.name))
 	for engine in sim.active_engines():
 		build_lines.append("Engine: " + str(engine.name) + (" (max)" if int(engine.tier) == 3 else ""))
+	for id in sim.tech.get("owned",[]):
+		build_lines.append("%s  ·  %s" % [Simulation.Tech.PARTS[id][0], Simulation.Tech.impact(sim,id)])
 	for impact in sim.build_impact_rows(2):
 		build_lines.append("%s: %s" % [str(impact.name), str(impact.detail)])
 	for weapon in sim.weapon_evolutions:

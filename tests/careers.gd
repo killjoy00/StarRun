@@ -137,7 +137,7 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 			c.destinations.append(s.destination_choice)
 			if s.intermission_step == "mutation":
 				c.lab.append_array(s.mutation_offers)
-				if not s.choose_lab_mutation(s.mutation_offers[0]): break
+				if not s.choose_lab_mutation(s.mutation_offers[-1 if style == "tech" else 0]): break
 			if not s.advance_stage(): break
 			continue
 		if not s.pending_build_choices.is_empty():
@@ -156,8 +156,14 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 				if card.id in previous: c.adjacent += 1
 				_audit_increment(c.offers,card.id)
 			previous = hand.map(func(card): return card.id)
+			if style == "tech" and s.tech.get("offer","") != "":
+				var tech_id: String = s.tech.offer
+				_audit_increment(c.offers,tech_id)
+				if not Sim.Tech.take(s,tech_id): break
+				_audit_increment(c.picks,tech_id)
+				continue
 			if style == "engine": _audit_engine_pick(s)
-			else: _pick_upgrade(s,style)
+			else: _pick_upgrade(s,"baseline" if style == "tech" else style)
 			if not s.pending_build_choices.is_empty() and s.pending_build_choices[0].kind == "swap":
 				var targets := s.fusion_swap_targets(s.pending_build_choices[0].id)
 				targets.sort_custom(func(a,b): return s.upgrades[a] < s.upgrades[b])
@@ -190,4 +196,7 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 		if Progress.settle(p,s).earned != 0 or p.cores != before + paid.earned or paid.earned != s.payout(): status = "fault"
 	if status == "fault": push_error("Flight failure %d W%d tick %d" % [seed,s.stage,s.tick])
 	c.merge({"policy":policy,"seed":seed,"ship":ship,"difficulty":difficulty,"status":status,"won":s.won,"clears":s.stage_clears,"stage":s.stage,"boss":s.boss_spawned,"seconds":s.time,"earned":paid.earned,"unlocked":paid.unlocked,"casts":s.ability_uses,"engines":s.engine_procs,"evolutions":s.weapon_evolutions,"mutations":s.mutations,"slots":s.active_slots,"entered":entered,"level":s.level})
+	if style == "tech":
+		c.tech = s.tech.owned
+		c.uses = s.tech.uses
 	return c
