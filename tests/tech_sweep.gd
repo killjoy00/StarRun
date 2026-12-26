@@ -14,11 +14,13 @@ func _run() -> void:
 		var share: int = [0,8,32,100][idx%4]
 		var policy: String = STRATEGIES[idx%3]
 		var route: String = ["repair","bounty","overclock"][(idx/3)%3]
-		for style in ["baseline","tech"]:
+		for style in ["ordinary","adaptive"]:
 			var p := _profile()
 			p.hangar = Catalog.share_hangar(share)
 			var row := _flight(p,731000+idx,ship,"normal",policy,style,route,"")
 			row.merge({"share":share,"style":style,"route":route})
+			for field in ["offers","picks","fusion","engines","destinations","lab","evolutions","unlocked"]:
+				row.erase(field)
 			print("ROW ",JSON.stringify(row))
 			if row.status not in ["dead","won"]:
 				quit(1)

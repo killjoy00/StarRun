@@ -1511,8 +1511,12 @@ func _draw_support() -> void:
 		var p := Tech.position(sim,i)
 		var tint := Color("c2a2ff") if unit.source == "echo" else (AMBER if unit.source == "mirror" else CYAN)
 		var hull := PackedVector2Array([p+Vector2(0,-16),p+Vector2(13,10),p+Vector2(0,5),p+Vector2(-13,10)])
-		draw_colored_polygon(hull,Color(tint,0.32))
-		FusionArt.outline(self,hull,tint,1.6)
+		if unit.source in ["echo","mirror"]:
+			var copy_id: String = sim.ship_id if unit.source=="echo" else unit.get("kind","gunship")
+			draw_texture_rect(SHIPS.get(copy_id,SHIPS.gunship),Rect2(p-Vector2(24,24),Vector2(48,48)),false,Color(tint,0.8))
+		else:
+			draw_colored_polygon(hull,Color(tint,0.32))
+			FusionArt.outline(self,hull,tint,1.6)
 		draw_line(p+Vector2(0,8),p+Vector2(0,18),tint,2.5,true)
 		draw_arc(p,20,-PI/2,TAU*clampf(float(unit.end-sim.tick)/unit.duration,0,1)-PI/2,24,Color(tint,0.6),1.5,true)
 	# Engineer's field sentry is a visible ship-mounted turret, separate from

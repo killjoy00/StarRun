@@ -1,5 +1,6 @@
 extends "res://tests/project_balance_audit.gd"
 ## Explicit research only. One worker owns a whole profile. No injected clears.
+const Pilot = preload("res://tests/tech_pilot.gd")
 const Intro = preload("res://scripts/first_flight.gd")
 const Rivals = preload("res://scripts/rival_captains.gd")
 
@@ -99,6 +100,11 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 	var rival := Rivals.for_launch(p,s)
 	if not rival.is_empty(): s.configure_rival(rival)
 	var c := {"auto_matches":0,"offers":{},"picks":{},"fusion":{},"lab":[],"repeated":0,"adjacent":0,"drafts":0,"destinations":[],"checkpoints":0}
+	var survey := style in ["adaptive","ordinary"]
+	var adaptive := style=="adaptive"
+	if survey:
+		s.study = Pilot.data()
+		c.study = s.study
 	var previous := []
 	var status := "fault"
 	var limit := 10 if extension == "endless" else 4
@@ -111,12 +117,14 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 			if not s.dismiss_secret_intro(): break
 			continue
 		if s.merchant_state == "signal":
-			if not s.merchant_leave(): break
+			if not (Pilot.shop(s,policy) if adaptive else s.merchant_leave()): break
 			continue
 		if s.stage_transition_queued:
+			if survey: s.study.boss.append(snappedf(s.time-s.boss_spawn_time,0.01))
 			var state: Dictionary = bytes_to_var(var_to_bytes(s.snapshot()))
 			s = Sim.new()
 			if not s.restore(state) or s.snapshot() != state: break
+			if survey: s.study = c.study
 			c.checkpoints += 1
 			if s.stage == 4:
 				if extension == "archive" and s.can_enter_secret():
@@ -132,12 +140,15 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 				elif not s.advance_stage(): break
 				continue
 			if not s.begin_intermission(): break
-			if s.intermission_step == "prototype" and not s.choose_prototype(_choose_prototype(s,style)): break
+			if s.intermission_step == "prototype":
+				if adaptive and Pilot.worth(s,s.tech.blueprint,policy,"prototype"):
+					if not s.choose_blueprint(): break
+				elif not s.choose_prototype(_choose_prototype(s,"baseline" if survey else style)): break
 			if not s.choose_route_policy(route): break
 			c.destinations.append(s.destination_choice)
 			if s.intermission_step == "mutation":
 				c.lab.append_array(s.mutation_offers)
-				if not s.choose_lab_mutation(s.mutation_offers[-1 if style == "tech" else 0]): break
+				if not s.choose_lab_mutation(Pilot.lab(s) if adaptive else s.mutation_offers[-1 if style == "tech" else 0]): break
 			if not s.advance_stage(): break
 			continue
 		if not s.pending_build_choices.is_empty():
@@ -156,13 +167,15 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 				if card.id in previous: c.adjacent += 1
 				_audit_increment(c.offers,card.id)
 			previous = hand.map(func(card): return card.id)
-			if style == "tech" and s.tech.get("offer","") != "":
+			if (adaptive and Pilot.worth(s,s.tech.offer,policy,s.tech.source)) or (style == "tech" and s.tech.get("offer","") != ""):
 				var tech_id: String = s.tech.offer
 				_audit_increment(c.offers,tech_id)
 				if not Sim.Tech.take(s,tech_id): break
 				_audit_increment(c.picks,tech_id)
 				continue
-			if style == "engine": _audit_engine_pick(s)
+			var partner := Pilot.partner(s,policy) if adaptive else -1
+			if partner>=0: s.choose_card(partner)
+			elif style == "engine": _audit_engine_pick(s)
 			else: _pick_upgrade(s,"baseline" if style == "tech" else style)
 			if not s.pending_build_choices.is_empty() and s.pending_build_choices[0].kind == "swap":
 				var targets := s.fusion_swap_targets(s.pending_build_choices[0].id)
@@ -186,6 +199,7 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 		_cast(s,policy)
 		if s.ended or s.stage_transition_queued or not s.cards.is_empty(): continue
 		s.step()
+		if survey: Pilot.sample(s)
 		if s.time-s.stage_start > 900 and not s.ended and not s.stage_transition_queued:
 			status = "timeout"
 			break
@@ -196,7 +210,7 @@ func _flight(p: Dictionary, seed: int, ship: String, difficulty: String, policy:
 		if Progress.settle(p,s).earned != 0 or p.cores != before + paid.earned or paid.earned != s.payout(): status = "fault"
 	if status == "fault": push_error("Flight failure %d W%d tick %d" % [seed,s.stage,s.tick])
 	c.merge({"policy":policy,"seed":seed,"ship":ship,"difficulty":difficulty,"status":status,"won":s.won,"clears":s.stage_clears,"stage":s.stage,"boss":s.boss_spawned,"seconds":s.time,"earned":paid.earned,"unlocked":paid.unlocked,"casts":s.ability_uses,"engines":s.engine_procs,"evolutions":s.weapon_evolutions,"mutations":s.mutations,"slots":s.active_slots,"entered":entered,"level":s.level})
-	if style == "tech":
+	if style == "tech" or survey:
 		c.tech = s.tech.owned
 		c.uses = s.tech.uses
 	return c

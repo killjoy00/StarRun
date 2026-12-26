@@ -2277,6 +2277,7 @@ func _show_cards(play_sound: bool = true, arrival_notice: String = "") -> void:
 				match_name = Simulation.Tech.PARTS[partner][0]
 				break
 		var heading: String = "FLIGHT TECH  ·  " + part[0] if match_name.is_empty() else part[0] + "  ·  Pairs with " + match_name
+		if sim.tech.get("source","")=="elite": heading = "ELITE SALVAGE  ·  " + part[0]
 		Kit.label(choice.content, heading, 17, Kit.VIOLET, true)
 		Kit.label(choice.content, part[1], 15, Kit.TEXT, true)
 	else:
@@ -3037,6 +3038,7 @@ func _merchant_accept() -> void:
 	_show_merchant_receipt()
 
 func _merchant_trade_name(id: String) -> String:
+	if id.begins_with("tech:"): return Simulation.Tech.PARTS[id.substr(5)][0]
 	match id:
 		"pact": return "Hot Reactor"
 		"repair": return "Field Salvage"
@@ -3100,6 +3102,14 @@ func _show_prototypes() -> void:
 	# fixed header on a short phone.
 	var currency := "Cores" if sim.challenge.is_empty() else "points"
 	Kit.label(view.body, "Each one has a bonus and a cost. Or skip it for %d %s." % [Simulation.PROTOTYPE_SKIP_CORES,currency], 15, Kit.MUTED, true)
+	var blueprint: String = sim.tech.get("blueprint","")
+	if blueprint!="":
+		var part: Array = Simulation.Tech.PARTS[blueprint]
+		var special := _tap_card(view.body,_choose_blueprint,Kit.VIOLET)
+		special.button.name = "TechBlueprint"
+		Kit.caps(special.content,"Flight tech · instead of a prototype",Kit.VIOLET,13)
+		Kit.label(special.content,part[0],20,Kit.TEXT,true)
+		Kit.label(special.content,part[1],16,Kit.TEXT,true)
 	for i in range(sim.prototype_offers.size()):
 		var spec: Dictionary = sim.prototype_spec(str(sim.prototype_offers[i]))
 		var illegal: bool = str(spec.role) == "ILLEGAL TRADE"
@@ -4045,6 +4055,12 @@ func _complete_warp() -> void:
 		_show_route_choice()
 	else:
 		_show_prototypes()
+
+func _choose_blueprint() -> void:
+	if mode!="prototype" or not sim.choose_blueprint(): return
+	sound.play("card")
+	_save_run()
+	_next_intermission_step()
 
 func _choose_prototype(index: int) -> void:
 	if mode != "prototype" or not sim.choose_prototype(index):

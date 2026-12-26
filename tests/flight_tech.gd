@@ -132,7 +132,7 @@ func interceptions() -> void:
 	s._update_shots()
 	check(s.shots.any(func(shot): return shot.get("shard",false)),"manufactured missiles split with Hydra")
 	Tech.intercepted(s,10000)
-	check(s.tech.ammo==12 and s.tech.queue.size()<=32,"bounded volley")
+	check(s.tech.ammo==36 and s.tech.payloads.size()==36 and s.tech.queue.size()<=32,"bounded volley")
 
 func swarms() -> void:
 	var s = flight(["blackout","parasite","mirror","screen","recycler","uplink"])
@@ -186,12 +186,12 @@ func weapons() -> void:
 func shields() -> void:
 	var s = flight(["reactor","rebound","nursery","starlight","relay","capacitor_bank"])
 	var base: float = s.weapon_power()
-	s.tick = 2000
-	check(is_equal_approx(s.weapon_power(),base*1.30),"reactor ceiling")
+	s.tick = 6000
+	check(is_equal_approx(s.weapon_power(),base*1.90),"reactor ceiling")
 	s._hit(10,"chaff","drone")
 	check(s.tech.reset==0,"shield absorbs without reset")
 	s._hit(65,"chaff","drone")
-	check(s.tech.reset==2000 and s.tech.allies.size()==2 and s.tech.queue.size()>0,"shield break and reset")
+	check(s.tech.reset==6000 and s.tech.allies.size()==2 and s.tech.queue.size()>0,"shield break and reset")
 	enemy(s)
 	Tech.update(s)
 	check(s.tech.uses.rebound>0,"return arcs")
