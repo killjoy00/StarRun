@@ -1,5 +1,6 @@
 extends RefCounted
 ## One catalog drives prices, refunds, unlockable actives, and the Hangar UI.
+const Tech = preload("res://scripts/flight_tech.gd")
 const ACTIVE_SLOTS := 4
 const DIFFICULTIES := ["normal", "hard", "insane"]
 # Optional challenge rules are local to regular flights. Daily always uses standard.
@@ -162,6 +163,8 @@ static func artifact(id: String) -> Dictionary:
 	return ARTIFACTS[0]
 
 static func mutation(id: String) -> Dictionary:
+	for spec in Tech.LAB:
+		if spec.id == id: return spec
 	for spec in MUTATIONS:
 		if str(spec.id) == id:
 			return spec

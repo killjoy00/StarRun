@@ -40,6 +40,11 @@ static func entries(tab: String) -> Array:
 				result.append({"key":"card:" + str(card.id), "name":str(card.name), "tag":str(card.tag).capitalize(), "detail":"\n".join(lines), "hint":"Not found yet. Shows up in drafts."})
 			for mutation in Catalog.MUTATIONS:
 				result.append({"key":"card:" + str(mutation.id), "name":str(mutation.name), "tag":"Mutation", "detail":"%s\nNeeds %s." % [str(mutation.description), _name(str(mutation.requires))], "hint":"Not found yet. A rare draft from World 2."})
+			for mutation in Catalog.Tech.LAB:
+				result.append({"key":"card:"+mutation.id, "name":mutation.name, "tag":"Lab mutation", "detail":"%s\nNeeds %s." % [mutation.description, _name(mutation.requires)], "hint":"Look for a Mutation Lab on a campaign flight."})
+			for id in Catalog.Tech.PARTS:
+				var part: Array = Catalog.Tech.PARTS[id]
+				result.append({"key":"tech:"+id, "name":part[0], "tag":"Flight tech", "detail":part[1], "hint":"Occasionally offered at level-up in the campaign."})
 		"Fusions":
 			for fusion in data.fusions:
 				result.append({"key":"fusion:" + str(fusion.id), "name":str(fusion.name), "tag":_names(fusion.parts, " + "), "detail":str(fusion.description), "hint":"Not found yet. Two abilities at rank 5 can fuse."})
