@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/test-events.sh
-          for test in gauntlet event_layout event_recovery career_guards; do
+          for test in gauntlet event_layout event_recovery career_guards flight_tech; do
             godot --headless --script "tests/$test.gd" |& tee "/tmp/$test.log"
             if grep -Eq 'SCRIPT ERROR:|ERROR:' "/tmp/$test.log"; then exit 1; fi
           done

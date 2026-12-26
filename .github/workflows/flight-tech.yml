@@ -1,9 +1,6 @@
 name: Matched flight tech campaigns
 on:
   workflow_dispatch:
-  push:
-    branches: ['feature/flight-tech']
-    paths: ['tests/tech_sweep.gd']
 permissions:
   contents: read
 jobs:
