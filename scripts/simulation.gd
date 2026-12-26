@@ -128,6 +128,8 @@ var active_slots: Array = []
 # Existing suspended flights opt out if their checkpoint lacks the flag.
 const Tech = preload("res://scripts/flight_tech.gd")
 var tech := {}
+# Optional research counters, detached from live saves and all game decisions.
+var study := {}
 var build_choices_active := true
 var weapon_evolutions: Dictionary = {}
 var pending_build_choices: Array = []
@@ -524,7 +526,7 @@ func intro_boss_enraged() -> bool:
 	return not core.is_empty() and float(core.hp) <= float(core.max_hp) * 0.5
 
 func _shield_flight(amount: float) -> void:
-	if tech.is_empty() or "capacitor_bank" not in tech.owned:
+	if tech.is_empty() or ("capacitor_bank" not in tech.owned and "resonance" not in tech.owned):
 		shield = minf(max_shield,shield+amount)
 	else:
 		Tech.shield_gain(self,amount)
@@ -988,7 +990,11 @@ func _make_merchant_offers() -> Array:
 	if hull < max_hull * 0.90 or shield < max_shield * 0.75:
 		result.append({"id":"repair", "name":"Field Salvage", "gain":"Repair 40% of max hull and refill 30% of max shield.", "cost":"Spend 8 Cores already earned during this flight (no future credit).", "tag":"SALVAGE"})
 	result.append({"id":"sell_hull", "name":"Wreckage Contract", "gain":"Bank 16 bonus Cores for the flight's final payout.", "cost":"Give up 18% of maximum hull capacity this flight.", "tag":"SALVAGE PACT"})
-	return result.slice(0, 5)
+	var extra := Tech.extra(self,"merchant")
+	if extra!="":
+		var info: Array = Tech.PARTS[extra]
+		result.push_front({"id":"tech:"+extra,"name":info[0],"gain":info[1],"cost":"Uses this visit’s one deal. No Cores required.","tag":"FLIGHT TECH"})
+	return result
 
 func _try_merchant_signal() -> bool:
 	if not merchant_enabled or not daily_day.is_empty() or not merchant_state.is_empty() or merchant_visits >= 2 or stage not in [2,3] or stage in merchant_seen_stages or boss_spawned or wave_now() < merchant_next_at:
@@ -1036,6 +1042,8 @@ func merchant_offer_spec(id: String) -> Dictionary:
 	return {}
 
 func merchant_can_afford(id: String) -> bool:
+	if id.begins_with("tech:"):
+		return not merchant_offer_spec(id).is_empty() and Tech.available(self) and tech.owned.size()<Tech.limit(self) and id.substr(5) not in tech.owned
 	if id.begins_with("mutation:"):
 		var mutation: Dictionary = Catalog.mutation(id.trim_prefix("mutation:"))
 		return not mutation.is_empty() and mutations.is_empty() and artifact_id != "drone_armada" and int(upgrades.get(str(mutation.requires),0)) > 0
@@ -1073,7 +1081,9 @@ func merchant_accept() -> bool:
 			hull = minf(max_hull,hull)
 			choice_cores += 16
 		_:
-			if chosen.begins_with("mutation:"):
+			if chosen.begins_with("tech:"):
+				if not Tech.install(self,chosen.substr(5)): return false
+			elif chosen.begins_with("mutation:"):
 				var mutation_id: String = chosen.trim_prefix("mutation:")
 				if not _install_mutation(mutation_id):
 					return false
@@ -1599,11 +1609,12 @@ func _update_build_engines() -> void:
 # versions) supply the actual control hardware. No extra slot is required.
 func hijack_capacity() -> int:
 	var tier: int = engine_tier("hijacker")
+	var base := 2 if "boarding" in tech.get("owned",[]) else 0
 	if tier == 0 or not _source_active("jammer") or not _source_active("emp"):
-		return 0
+		return base
 	if tier >= 2 and not _source_active("decoy"):
-		return 1
-	return tier
+		return base+1
+	return base+tier
 
 func _hijack_eligible(enemy: Dictionary, threshold: float, incoming: bool = false) -> bool:
 	var kind: String = str(enemy.kind)
@@ -1635,7 +1646,7 @@ func _convert_hijacked_ship(target: Dictionary, capacity: int) -> void:
 	var origin: Vector2 = target.p
 	var kind: String = str(target.kind)
 	var identity: int = int(target.id)
-	var support_hp: float = 50.0 + float(stage) * 18.0 + (20.0 if capacity == 3 else 0.0)
+	var support_hp: float = 50.0 + float(stage) * 18.0 + (20.0 if capacity >= 3 else 0.0)
 	hijacked_ships.append({"id":identity, "kind":kind, "role":str(HIJACK_ROLES[kind]), "p":origin, "hp":support_hp, "max_hp":support_hp, "fire":0.6})
 	# Award the original enemy's XP exactly once, not a destruction, salvage
 	# payout, splitter spawn or pilot kill proc. Existing projectiles persist.
@@ -1644,16 +1655,17 @@ func _convert_hijacked_ship(target: Dictionary, capacity: int) -> void:
 	charges = charges.filter(func(c): return int(c.source) != identity)
 	beams_cancelled += before - charges.size()
 	target.hp = 0.0
-	hijack_ready_at = time + (7.0 if capacity == 3 else 10.0)
+	hijack_ready_at = time + (7.0 if capacity >= 3 else 10.0)
 	engine_procs.hijacker += 1
+	Tech.captured(self)
 	var cue_position := Vector2(origin.x, maxf(30.0, origin.y))
 	_engine_cue("hijacker", false, cue_position)
 	effects.append({"kind":"hijack-capture", "p":cue_position, "life":1.0, "max_life":1.0, "born":tick})
 	_log("%s HIJACKED · %d/%d" % [kind.replace("_", " ").to_upper(), hijacked_ships.size(), capacity])
 
 func hijack_position(index: int) -> Vector2:
-	var offsets: Array[Vector2] = [Vector2(-103,-92), Vector2(103,-92), Vector2(0,-153)]
-	var position: Vector2 = ship_position() + offsets[clampi(index, 0, 2)]
+	var offsets: Array[Vector2] = [Vector2(-103,-92), Vector2(103,-92), Vector2(0,-153), Vector2(-151,-31), Vector2(151,-31)]
+	var position: Vector2 = ship_position() + offsets[clampi(index, 0, 4)]
 	position.x = clampf(position.x, 37.0, WIDTH - 37.0)
 	position.y = clampf(position.y, 65.0, HEIGHT - 55.0)
 	return position
@@ -1680,9 +1692,9 @@ func _update_hijacker() -> void:
 		var target: Dictionary = _nearest(ally.p)
 		if target.is_empty():
 			continue
-		var power: float = minf(1250.0 if capacity == 3 else 800.0, 24.0 * weapon_power() * (1.0 + float(stage - 2) * 0.60))
+		var power: float = minf(1250.0 if capacity >= 3 else 800.0, 24.0 * weapon_power() * (1.0 + float(stage - 2) * 0.60))
 		var role: String = str(ally.role)
-		ally.fire = 1.30 if capacity == 3 else 1.65
+		ally.fire = 1.30 if capacity >= 3 else 1.65
 		match role:
 			"gunship":
 				for n in range(3):
@@ -1706,6 +1718,7 @@ func _update_hijacker() -> void:
 				# A local disruption, not another global EMP or boss stun.
 				if not str(target.kind).begins_with("boss") and not bool(target.get("rival", false)):
 					target.fire = maxf(float(target.fire), 1.8)
+					if Tech.expanded(self): target.jam_until = time+1.8
 					var target_id: int = int(target.id)
 					var before: int = charges.size()
 					charges = charges.filter(func(c): return int(c.source) != target_id)
@@ -1941,6 +1954,7 @@ func begin_intermission() -> bool:
 		if not market.is_empty():
 			var offered: Dictionary = market[rng.randi_range(0, market.size() - 1)]
 			prototype_offers[prototype_offers.size() - 1] = "market:" + str(offered.id)
+	if Tech.expanded(self): tech.blueprint = Tech.extra(self,"prototype")
 	intermission_step = "route" if prototype_offers.is_empty() else "prototype"
 	return true
 
@@ -1954,6 +1968,13 @@ func prototype_spec(id: String) -> Dictionary:
 		if spec.id == id:
 			return spec
 	return {}
+
+func choose_blueprint() -> bool:
+	if intermission_step!="prototype" or not Tech.install(self,tech.get("blueprint","")): return false
+	tech.blueprint = ""
+	intermission_step = "route"
+	_after_skipped_prototype()
+	return true
 
 func choose_prototype(index: int) -> bool:
 	if intermission_step != "prototype" or index < 0 or index >= prototype_offers.size():
@@ -2843,6 +2864,10 @@ func advance_stage() -> bool:
 		return false
 	signature.clear()
 	if not tech.is_empty():
+		if Tech.expanded(self):
+			tech.blueprint = ""
+			tech.payloads.clear()
+			tech.elite = false
 		tech.ammo = 0
 		tech.queue.clear()
 		tech.allies.clear()
@@ -3736,7 +3761,7 @@ func _deploy_ion_mines(count: int, damage: float, radius: float) -> void:
 		p.x = clampf(p.x,25,515)
 		p.y = clampf(p.y,65,865)
 		ion_mines.append({"p":p,"fuse":1.8,"damage":damage,"radius":radius})
-	while ion_mines.size() > 6: ion_mines.pop_front()
+	while ion_mines.size() > Tech.mine_limit(self): ion_mines.pop_front()
 
 func _engineer_service_window() -> void:
 	if pilot_id != "engineer" or engineer_service_used or boss_spawned or time - stage_start < 25.0 or shield <= max_shield * 0.50:
@@ -3813,7 +3838,7 @@ func _update_support() -> void:
 		var radius_squared: float = mine.radius * mine.radius
 		for enemy in enemies:
 			if enemy.p.distance_squared_to(mine.p) <= radius_squared:
-				_damage_enemy(enemy,mine.damage,"ion_mine")
+				_damage_enemy(enemy,mine.damage,"ion_mine",mine.get("source_tech",""))
 		var kept: Array = []
 		for bullet in bullets:
 			if bullet.p.distance_squared_to(mine.p) <= radius_squared:
@@ -3957,6 +3982,9 @@ func _update_weapons() -> void:
 	seeker_timer -= DT * rate
 	arc_timer -= DT * rate * (1.15 if passive_link_active("arc_feed") else 1.0)
 	lance_timer -= DT * rate
+	var first := shots.size()
+	var arc_fired := false
+	var lance_fired := false
 	var bank := clampf(ship_velocity().x * 0.004, -0.32, 0.32)
 	var origin := ship_position() + Vector2(0, -34).rotated(bank)
 	if upgrades.pulse > 0 and pulse_timer <= 0.0:
@@ -4013,6 +4041,7 @@ func _update_weapons() -> void:
 					target_pos = lock.p
 				shots.append({"p": origin + Vector2((n * 2 - volley + 1) * 7, 0), "v": (target_pos - origin).normalized().rotated((n * 2 - volley + 1) * 0.06) * 650.0, "damage": (14.0 + (upgrades.seeker - 1) * 4.2) * (1.0 + meta.ordnance_damage * 0.05) * weapon_power() * multiplier * (1.3 if pilot_id == "hunter" else 1.0) * (1.25 if passive_link_active("guided_payload") else 1.0), "weapon": "seeker", "target": target_id})
 	if upgrades.arc > 0 and arc_timer <= 0.0 and not enemies.is_empty():
+		arc_fired = true
 		arc_timer = 1.7
 		var visited: Array = []
 		var start := origin
@@ -4037,6 +4066,7 @@ func _update_weapons() -> void:
 				last_live = target
 			if _has_mutation("grounding_arc") and target.hp > 0.0:
 				target.fire = maxf(float(target.fire), 1.8)
+				if Tech.expanded(self): target.jam_until = time+1.8
 				var canceled: int = charges.size()
 				charges = charges.filter(func(charge): return int(charge.source) != int(target.id))
 				beams_cancelled += canceled - charges.size()
@@ -4050,6 +4080,7 @@ func _update_weapons() -> void:
 		# Kills earlier this tick leave dead enemies in the array until the
 		# projectile pass. Do not consume a full lance cycle without firing.
 		if not target.is_empty():
+			lance_fired = true
 			lance_timer = 2.4 * (0.60 if rank_at("lance", 10) else (0.78 if rank_at("lance", 5) else 1.0)) * (LANCER_LANCE_INTERVAL if ship_id == "lancer" else 1.0)
 			lance_refund_ready = true
 			var echo_used := false
@@ -4071,6 +4102,9 @@ func _update_weapons() -> void:
 								echo_used = true
 								break
 
+	if not tech.is_empty() and not tech.allies.is_empty():
+		Tech.echo_volley(self,first,origin,arc_fired,lance_fired)
+
 ## Kade (Daredevil): below half hull, guns hit 25% harder and abilities
 ## recharge 20% faster.
 func daredevil_active() -> bool:
@@ -4085,7 +4119,7 @@ func weapon_power() -> float:
 	# Bulwark: 15% more damage. Its damage reduction kept it alive in World 1
 	# but it still lost later worlds on kill speed (1 of 8 mid-Hangar wins).
 	if not tech.is_empty() and "reactor" in tech.owned:
-		power *= 1.0 + 0.03*mini(10,int((tick-int(tech.reset))/180))
+		power *= 1.0 + 0.01*Tech.reactor_power(self)
 	if ship_id == "bulwark":
 		power *= BULWARK_DAMAGE
 	power *= vanguard_veteran_bonus()
@@ -4312,7 +4346,7 @@ func _update_shots() -> void:
 					continue
 				var radius := 68.0 if str(enemy.kind).begins_with("boss") and enemy.kind != "boss_module" else (30.0 if enemy.kind == "boss_module" else 25.0)
 				if shot.p.distance_squared_to(enemy.p) < radius * radius and int(shot.get("last_enemy", -1)) != int(enemy.id):
-					_damage_enemy(enemy, shot.damage, shot.weapon)
+					_damage_enemy(enemy, shot.damage, shot.weapon,shot.get("source_tech",""))
 					if shot.weapon == "pulse" and _has_mutation("ricochet_pulse"):
 						var jump: Dictionary = {}
 						for other in enemies:
@@ -4402,7 +4436,7 @@ func _evolution_on_weapon_hit(enemy: Dictionary, damage: float, weapon: String) 
 			_log("INTERCEPTOR - seeker stopped a beam")
 			_evolution_feedback("interceptor", enemy.p)
 
-func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
+func _damage_enemy(enemy: Dictionary, amount: float, weapon: String, origin_tech := "") -> void:
 	if enemy.hp <= 0.0:
 		return
 	var fixed_feedback: bool = weapon == "archive_feedback" and archive_boss_reworked() and archive_challenge_version >= 5 and (str(enemy.kind) == HiddenSector.BOSS or str(enemy.get("role", "")) == "archive_emitter")
@@ -4414,7 +4448,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		for part in enemies:
 			if part.kind == "boss_module" and part.hp > 0.0 and str(part.role) == _late_boss_objective_role():
 				effects.append({"kind":"arc", "p":enemy.p, "to":part.p, "life":0.20, "max_life":0.20, "born":tick})
-				_damage_enemy(part, amount, weapon)
+				_damage_enemy(part, amount, weapon,origin_tech)
 				return
 	# Autopilot aims at the visible Lockdown emitters instead of wasting
 	# damage against the core. Route all ordinary attack types, including
@@ -4423,7 +4457,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		for part in enemies:
 			if str(part.kind) == "boss_module" and str(part.role) == "archive_emitter" and float(part.hp) > 0.0:
 				effects.append({"kind":"arc","p":enemy.p,"to":part.p,"life":0.20,"max_life":0.20,"born":tick})
-				_damage_enemy(part, amount, weapon)
+				_damage_enemy(part, amount, weapon,origin_tech)
 				return
 	# Each rank-5 evolution has a meaningful mechanical tradeoff. Per-enemy
 	# marks are stored on the enemy dictionary, so save/restore is exact.
@@ -4530,17 +4564,26 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		elif weapon == "arc" and evolution_id("arc") == "tempest" and not _engine_priority_target(enemy):
 			_evolution_feedback("tempest", enemy.p)
 	damage_dealt[weapon] = float(damage_dealt.get(weapon, 0.0)) + actual_damage
+	# Source attribution is a breakdown of the same damage, never added to
+	# weapon totals a second time. Store it on the flight for pause and resume.
+	if actual_damage>0 and (not study.is_empty() or origin_tech!=""):
+		var key: String = weapon if origin_tech=="" else origin_tech
+		if not study.is_empty():
+			study.damage[key] = float(study.damage.get(key,0.0)) + actual_damage
+		if origin_tech!="" and Tech.expanded(self):
+			if not tech.has("direct"): tech.direct = {}
+			tech.direct[key] = float(tech.direct.get(key,0.0)) + actual_damage
 	# A strong build can cross the entire capture band in a single hit.
 	# Convert the same enemy instead of requiring a lucky one-tick window.
 	# Only real auto-weapons qualify; ally damage cannot chain captures.
-	if actual_damage >= float(enemy.hp) and weapon in ["pulse", "seeker", "arc", "lance"] and int(upgrades.get("jammer", 0)) >= 5 and not boss_spawned and time >= hijack_ready_at:
+	if actual_damage >= float(enemy.hp) and weapon in ["pulse", "seeker", "arc", "lance"] and (int(upgrades.get("jammer", 0)) >= 5 or "boarding" in tech.get("owned",[])) and not boss_spawned and time >= hijack_ready_at:
 		var capacity: int = hijack_capacity()
 		if capacity >= 2 and hijacked_ships.size() < capacity and _hijack_eligible(enemy, 1.0, true):
 			_convert_hijacked_ship(enemy, capacity)
 			return
 	enemy.hp -= amount
-	if not tech.is_empty() and actual_damage>0.0 and weapon in ["pulse","seeker","arc","lance","escort"]:
-		Tech.hit(self,weapon,enemy.p)
+	if not tech.is_empty() and actual_damage>0.0 and weapon in ["pulse","seeker","arc","lance","escort","engine_hijacker"]:
+		Tech.hit(self,weapon,enemy.p,float(enemy.get("jam_until",0))>time)
 	if weapon in ["pulse", "seeker", "arc", "lance"]:
 		_evolution_on_weapon_hit(enemy, actual_damage, weapon)
 	if actual_damage > 0.0 and weapon in ["pulse", "seeker", "arc", "lance"] and _engine_priority_target(enemy):
@@ -4568,7 +4611,7 @@ func _damage_enemy(enemy: Dictionary, amount: float, weapon: String) -> void:
 		return
 	if not bool(enemy.get("no_reward", false)):
 		kills += 1
-		if not tech.is_empty(): Tech.killed(self,enemy)
+		if not tech.is_empty(): Tech.killed(self,enemy,weapon)
 		if not str(enemy.kind).begins_with("boss") and enemy.kind != "archive_courier":
 			_engine_charge_salvage(1.0 + (0.20 if pilot_id == "scavenger" else 0.0) + (0.15 if _has_prototype("salvage_charter") else 0.0))
 	# Ace rewards rapid, accurate auto-weapon kills with a visible crossfire

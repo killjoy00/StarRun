@@ -39,25 +39,10 @@ jobs:
     needs: campaigns
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: tech-*
           merge-multiple: true
       - name: Validate coverage and compare outcomes
-        run: |
-          python3 - <<'PY'
-          import json, glob, collections
-          rows = [json.loads(line[4:]) for path in glob.glob("*.log") for line in open(path) if line.startswith("ROW ")]
-          assert len(rows) == len(set((r["seed"],r["style"]) for r in rows)) == 2000
-          for policy in ("never","on_cooldown","timed","all"):
-              for share in (0,8,32,100):
-                  for style in ("baseline","tech"):
-                      group = [r for r in rows if r["share"] == share and r["style"] == style and policy in ("all",r["policy"])]
-                      print(policy,share,style,len(group),"wins",sum(r["won"] for r in group),"world 1 clears",sum(r["clears"]>0 for r in group))
-          builds = collections.Counter(tuple(sorted(r.get("tech",[]))) for r in rows if len(r.get("tech",[]))>=2)
-          print("Distinct multi-part builds",len(builds))
-          assert len(builds)>=15
-          for part in sorted({k for r in rows for k in r.get("tech",[])}):
-              flights = [r for r in rows if part in r.get("tech",[])]
-              print(part,len(flights),"activated",sum(r["uses"].get(part,0)>0 for r in flights) if part!="reactor" else "passive")
-          PY
+        run: python3 tools/tech_study.py *.log

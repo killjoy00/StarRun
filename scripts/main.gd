@@ -2277,6 +2277,7 @@ func _show_cards(play_sound: bool = true, arrival_notice: String = "") -> void:
 				match_name = Simulation.Tech.PARTS[partner][0]
 				break
 		var heading: String = "FLIGHT TECH  ·  " + part[0] if match_name.is_empty() else part[0] + "  ·  Pairs with " + match_name
+		if sim.tech.get("source","")=="elite": heading = "ELITE SALVAGE  ·  " + part[0]
 		Kit.label(choice.content, heading, 17, Kit.VIOLET, true)
 		Kit.label(choice.content, part[1], 15, Kit.TEXT, true)
 	else:
@@ -2568,7 +2569,12 @@ func _show_build() -> void:
 		var rule: Dictionary = Catalog.artifact(sim.artifact_id)
 		_info_card(body, "Artifact: " + str(rule.name), str(rule.description), Kit.VIOLET)
 	if not sim.tech.get("owned",[]).is_empty():
-		_section(body, "Flight tech")
+		_section(body, "Flight tech  ·  %d/%d" % [sim.tech.owned.size(), Simulation.Tech.limit(sim)])
+		var live := PackedStringArray()
+		if sim.hijack_capacity()>0: live.append("Captured %d/%d" % [sim.hijacked_ships.size(),sim.hijack_capacity()])
+		if not sim.tech.allies.is_empty(): live.append("Temporary allies %d/%d" % [sim.tech.allies.size(),Simulation.Tech.wing_limit(sim)])
+		if sim.tech.get("ammo",0)>0: live.append("Missiles ready %d" % sim.tech.ammo)
+		if not live.is_empty(): Kit.label(body,"  ·  ".join(live),15,Kit.CYAN,true)
 		for id in sim.tech.owned:
 			var part: Array = Simulation.Tech.PARTS[id]
 			_info_card(body, part[0], part[1] + "  ·  " + Simulation.Tech.impact(sim,id), Kit.VIOLET)
@@ -3037,6 +3043,7 @@ func _merchant_accept() -> void:
 	_show_merchant_receipt()
 
 func _merchant_trade_name(id: String) -> String:
+	if id.begins_with("tech:"): return Simulation.Tech.PARTS[id.substr(5)][0]
 	match id:
 		"pact": return "Hot Reactor"
 		"repair": return "Field Salvage"
@@ -3095,11 +3102,20 @@ func _show_prototypes() -> void:
 	_save_run()
 	var view := _page(0.95, true, 540.0, 24.0)
 	var step_text := ("World %d prototype" % sim.stage) if sim.skipping_worlds() and sim.stage + 1 < sim.start_world else ("Before the next world" if sim.expedition_active() else "Step 1 of 2")
-	_page_header(view.top, step_text, "Pick a prototype")
+	var blueprint: String = sim.tech.get("blueprint","")
+	_page_header(view.top, step_text, "Choose one upgrade" if blueprint!="" else "Pick a prototype")
 	# This explanation scrolls with the options rather than crowding the
 	# fixed header on a short phone.
 	var currency := "Cores" if sim.challenge.is_empty() else "points"
-	Kit.label(view.body, "Each one has a bonus and a cost. Or skip it for %d %s." % [Simulation.PROTOTYPE_SKIP_CORES,currency], 15, Kit.MUTED, true)
+	var prompt := "Choose flight tech or one prototype. Or skip both for %d %s." if blueprint!="" else "Each one has a bonus and a cost. Or skip it for %d %s."
+	Kit.label(view.body,prompt % [Simulation.PROTOTYPE_SKIP_CORES,currency],15,Kit.MUTED,true)
+	if blueprint!="":
+		var part: Array = Simulation.Tech.PARTS[blueprint]
+		var special := _tap_card(view.body,_choose_blueprint,Kit.VIOLET)
+		special.button.name = "TechBlueprint"
+		Kit.caps(special.content,"Flight tech · instead of a prototype",Kit.VIOLET,13)
+		Kit.label(special.content,part[0],20,Kit.TEXT,true)
+		Kit.label(special.content,part[1],16,Kit.TEXT,true)
 	for i in range(sim.prototype_offers.size()):
 		var spec: Dictionary = sim.prototype_spec(str(sim.prototype_offers[i]))
 		var illegal: bool = str(spec.role) == "ILLEGAL TRADE"
@@ -3291,6 +3307,8 @@ func _show_results() -> void:
 		_info_card(body, "What killed you", "%s, %d%% of damage taken.\n%s" % [worst[0], roundi(worst[1] / total_taken * 100.0), str(tips.get(worst[2], "Upgrade your defenses."))], Kit.DANGER)
 	var dealt_rows: Array = []
 	var weapon_names := {"pulse":"Pulse", "seeker":"Seekers", "arc":"Arc", "lance":"Lance", "nova":"Nova", "barrage":"Barrage"}
+	for id in sim.tech.get("owned",[]):
+		weapon_names[id] = Simulation.Tech.PARTS[id][0]
 	for key in sim.damage_dealt:
 		var value := float(sim.damage_dealt[key])
 		# Engine damage is listed with the build below.
@@ -4045,6 +4063,12 @@ func _complete_warp() -> void:
 		_show_route_choice()
 	else:
 		_show_prototypes()
+
+func _choose_blueprint() -> void:
+	if mode!="prototype" or not sim.choose_blueprint(): return
+	sound.play("card")
+	_save_run()
+	_next_intermission_step()
 
 func _choose_prototype(index: int) -> void:
 	if mode != "prototype" or not sim.choose_prototype(index):
