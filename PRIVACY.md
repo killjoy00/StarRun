@@ -1,6 +1,6 @@
 # Star/Run Privacy Policy
 
-**Last updated: December 24, 2026**
+**Last updated: December 26, 2026**
 
 This policy explains how **Star/Run**, the space auto-shooter game, handles information when you play the game and when you use optional services such as Apple Game Center or advertising.
 
@@ -41,11 +41,11 @@ For more information, see [Google's Privacy Policy](https://policies.google.com/
 
 Star/Run does not use its own server to publish your local save files. When you choose Apple Game Center or use an ad-enabled version, the relevant provider may process information under its own policies. We do not control the independent collection or processing performed by Apple or Google.
 
-Star/Run does not ask you to enter a name, postal address, or email address to play. If you contact support, you may choose to provide information to help resolve your issue; do not post private or sensitive information in a public issue.
+Star/Run does not ask you to enter a name, postal address, or email address to play. If you contact support, you may choose to provide information to help resolve your issue.
 
 ## Children's privacy
 
-Star/Run is not designed to require a child's personal information to play. Advertising settings and any required age-related treatment must match the audience and age-rating classifications chosen for the version distributed. If you believe personal information has been handled improperly, use the contact link below.
+Star/Run is not designed to require a child's personal information to play. Advertising settings and any required age-related treatment must match the audience and age-rating classifications chosen for the version distributed. If you believe personal information has been handled improperly, use the contact details below.
 
 ## Changes
 
@@ -53,4 +53,4 @@ The information handled by Star/Run can change as optional features, platform se
 
 ## Questions or privacy requests
 
-For questions about Star/Run's handling of data or requests related to the game, contact the developer through the [Star/Run support page](https://github.com/killjoy00/StarRun/issues). This opens a public GitHub issue and requires a GitHub account. **Do not post personal information in a public issue.** If your request concerns data held by Apple Game Center or Google AdMob, their respective privacy controls and support channels may also be relevant.
+For questions about Star/Run's handling of data or requests related to the game, email gamingforwardllc@gmail.com or see the [Star/Run support page](https://starrun.gamingforward.planitnow.us/support/). If your request concerns data held by Apple Game Center or Google AdMob, their respective privacy controls and support channels may also be relevant.
