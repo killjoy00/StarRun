@@ -20,6 +20,11 @@ const NORMAL_WORLD3_WAVE_HEALTH := 1.10
 const NORMAL_WORLD2_WAVE_REBALANCE := 0.90
 const NORMAL_WORLD3_WAVE_REBALANCE := 1.10
 const NORMAL_WORLD3_BOSS_HEALTH_FACTOR := 1.15
+## The Void Regent's three phases each last at least one attack rotation
+## (gravity, void, beam). Strong builds used to skip the whole fight: most
+## max-Hangar wins ended it in under two seconds.
+const REGENT_PHASE_SECONDS := 4.5
+const REGENT_ENTRY_SECONDS := 1.0
 const REROLLS_PER_RANK := 1 # Hangar rerolls are a per-run total; they do not refill each world.
 # Starting later: the level a player has, on average, when they reach each
 # world (bot, mid Hangar). Skipped worlds hand over these level-ups up front.
@@ -1933,6 +1938,8 @@ func boss_phase_label() -> String:
 			if campaign_choreography_active() and _alive_modules("pylon") == 1:
 				return "ONE PYLON LEFT - SHIELD WEAKENED"
 			return "SHIELD PYLONS ACTIVE" if late_boss_phase == 0 else "RECONFIGURED - TARGET PYLONS"
+		if _regent_braced():
+			return "CORE BRACED - KEEP FIRING"
 		return "CORE SHIELD DOWN - PUSH TO 65%" if late_boss_phase == 0 else "CORE SHIELD DOWN - PUSH TO 35%"
 	return ""
 
@@ -2757,6 +2764,8 @@ func _spawn_boss() -> void:
 	_begin_entry(enemies[-1])
 	if campaign_choreography_active() and str(spec.boss) in ["boss", "boss4"]:
 		enemies[-1]["campaign_attack_index"] = 0
+	if _regent_paced():
+		enemies[-1]["phase_since"] = time + REGENT_ENTRY_SECONDS
 	for part in content.boss_modules.get(str(spec.boss), []):
 		var part_hp: float = float(part.hp) * threat_scale() * stage_risk * float(stage_spec().get("module_scale", 1.0)) * opener_boss_scale * enemy_health_multiplier() * boss_health_pressure()
 		enemies.append({"id": next_id, "kind": "boss_module", "role": str(part.role), "name": str(part.name), "parent": boss_id, "offset": Vector2(float(part.offset_x), float(part.offset_y)), "p": Vector2(270 + float(part.offset_x), 135 + float(part.offset_y)), "hp": part_hp, "max_hp": part_hp, "speed": 0.0, "fire": 999999.0, "xp": 0, "phase": 0.0})
@@ -2773,7 +2782,29 @@ func _spawn_boss() -> void:
 func _late_boss_objective_role() -> String:
 	return "vent" if stage == 3 else "pylon"
 
+# Regular campaign flights only. Daily, Weekly and Gauntlet results stay
+# comparable, and a fight saved before this rule has no phase_since mark.
+func _regent_paced() -> bool:
+	return stage == 4 and not secret_entered and expedition_active() and challenge.is_empty() and daily_day.is_empty()
+
+# The lowest the core can go right now. On a paced Regent it falls steadily to
+# the phase threshold, so damage always shows and slower builds never notice.
 func _late_boss_floor(core: Dictionary) -> float:
+	var threshold := _late_boss_threshold(core)
+	if stage != 4 or not core.has("phase_since"):
+		return threshold
+	var start: float = float(core.max_hp) * [1.0, 0.65, 0.35][late_boss_phase]
+	var left: float = 1.0 - clampf((time - float(core.phase_since)) / REGENT_PHASE_SECONDS, 0.0, 1.0)
+	return threshold + (start - threshold) * left
+
+func _regent_braced() -> bool:
+	var core := _boss_core()
+	if core.is_empty() or not core.has("phase_since"):
+		return false
+	var floor_hp := _late_boss_floor(core)
+	return floor_hp > _late_boss_threshold(core) + 0.01 and float(core.hp) <= floor_hp + float(core.max_hp) * 0.02
+
+func _late_boss_threshold(core: Dictionary) -> float:
 	# Thresholds reject only overkill that would bypass visible mechanics.
 	# Reaching them and breaking actual modules triggers the next phase now.
 	if stage == 3:
@@ -2833,9 +2864,11 @@ func _advance_late_boss_phase(core: Dictionary) -> void:
 		return
 	if _alive_modules(_late_boss_objective_role()) > 0:
 		return
-	if float(core.hp) > _late_boss_floor(core) + 0.01:
+	if float(core.hp) > _late_boss_threshold(core) + 0.01:
 		return
 	late_boss_phase += 1
+	if core.has("phase_since"):
+		core["phase_since"] = time
 	_spawn_late_boss_objectives(core)
 	_late_boss_phase_surge(core)
 	if campaign_choreography_active() and stage == 4:
