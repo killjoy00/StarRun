@@ -45,11 +45,11 @@ For more information, see [Google's Privacy Policy](https://policies.google.com/
 
 ## Information shared with third parties
 
-We do not publish your save files. Information goes to another company only when you use a feature that needs it:
+We do not publish your save files. The app sends information to other companies only in these cases:
 
 - **Cloudflare** stores your encrypted backup and processes your IP address if you turn on cloud saves.
-- **Apple** handles Game Center, and App Store purchases on iPhone.
-- **Google** handles Google Play purchases on Android, and ads in versions that include them.
+- **Apple** handles Game Center if you connect to it, and Remove Ads purchases and ownership checks on iPhone.
+- **Google** handles Remove Ads purchases and ownership checks on Android, and ads in versions that include them.
 
 Each company may also process information under its own policies. We do not control what they collect or process independently.
 
