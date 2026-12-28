@@ -1,14 +1,14 @@
 # Star/Run Privacy Policy
 
-**Last updated: December 26, 2026**
+**Last updated: December 27, 2026**
 
-This policy explains how **Star/Run**, the space auto-shooter game, handles information when you play the game and when you use optional services such as Apple Game Center or advertising.
+This policy explains how **Star/Run**, the space auto-shooter game, handles information when you play the game and when you use optional services such as cloud saves, Apple Game Center, in-app purchases or advertising.
 
 ## Game progress stored on your device
 
 Star/Run keeps game progress, purchased in-game upgrades, settings, achievements, saved flights, and Daily Challenge results on your device. Those save files are used to resume the game and remember your progress. You do not need to create a Star/Run account to play.
 
-The game developer does not operate a separate account server to receive those local save files. You can remove locally stored progress by deleting the app and its data using your device's settings. Depending on your device's backup settings, some app data may also be included in backups controlled by your device provider.
+These files stay on your device unless you turn on cloud saves, described below. You can remove locally stored progress by deleting the app and its data using your device's settings. Depending on your device's backup settings, some app data may also be included in backups controlled by your device provider.
 
 ## Optional cloud saves
 
@@ -21,6 +21,12 @@ The latest backup remains stored until you replace or delete it. Use Settings â†
 On supported iPhone versions, Star/Run can connect to **Apple Game Center** to authenticate an optional player profile, submit Daily Challenge leaderboard scores, and report achievements. This information is processed by Apple under its own privacy terms and Game Center settings.
 
 You can manage Game Center and your Apple account's privacy settings through your device's Settings app. Star/Run continues to support offline play if Game Center is unavailable or you choose not to use it.
+
+## Optional Remove Ads purchase
+
+Versions with ads may offer a one-time **Remove Ads** purchase. Apple's App Store or Google Play sells it and handles the payment under its own privacy terms. We do not receive your card number or other payment details.
+
+The app asks the store on your device whether you own Remove Ads, so it can hide ads and restore the purchase. It keeps that result on your device and does not include it in cloud saves. Refunds and purchase history are handled by Apple or Google.
 
 ## Advertising in versions that include ads
 
@@ -39,7 +45,13 @@ For more information, see [Google's Privacy Policy](https://policies.google.com/
 
 ## Information shared with third parties
 
-Star/Run does not use its own server to publish your local save files. When you choose Apple Game Center or use an ad-enabled version, the relevant provider may process information under its own policies. We do not control the independent collection or processing performed by Apple or Google.
+We do not publish your save files. Information goes to another company only when you use a feature that needs it:
+
+- **Cloudflare** stores your encrypted backup and processes your IP address if you turn on cloud saves.
+- **Apple** handles Game Center, and App Store purchases on iPhone.
+- **Google** handles Google Play purchases on Android, and ads in versions that include them.
+
+Each company may also process information under its own policies. We do not control what they collect or process independently.
 
 Star/Run does not ask you to enter a name, postal address, or email address to play. If you contact support, you may choose to provide information to help resolve your issue.
 
@@ -53,4 +65,4 @@ The information handled by Star/Run can change as optional features, platform se
 
 ## Questions or privacy requests
 
-For questions about Star/Run's handling of data or requests related to the game, email gamingforwardllc@gmail.com or see the [Star/Run support page](https://starrun.gamingforward.planitnow.us/support/). If your request concerns data held by Apple Game Center or Google AdMob, their respective privacy controls and support channels may also be relevant.
+For questions about Star/Run's handling of data or requests related to the game, email gamingforwardllc@gmail.com or see the [Star/Run support page](https://starrun.gamingforward.planitnow.us/support/). If your request concerns data held by Apple or Google, including purchases, Game Center or AdMob, their respective privacy controls and support channels may also be relevant.

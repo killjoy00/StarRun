@@ -5,6 +5,7 @@ extends SceneTree
 const Sim = preload("res://scripts/simulation.gd")
 const Catalog = preload("res://scripts/catalog.gd")
 const Progress = preload("res://scripts/meta_progress.gd")
+const TechPilot = preload("res://tests/tech_pilot.gd")
 
 # Targeted Shieldstorm check (2026-11-16): the shielded build only reorders
 # naturally offered cards, never injects an ability, fusion, reward or enemy.
@@ -20,6 +21,9 @@ const PROGRESSION_STAGE_SECONDS := 900.0
 ## enemy damage, e.g. --spawn=1,1.5,1.5,1.5. Applied to each run's own copy of
 ## the stage data, so experiments need no edits to data/content.json.
 var world_tuning := {}
+## --tech: accept fitting flight tech from drafts, elites, blueprints and labs.
+## Off by default so older studies keep their exact card choices.
+var use_tech := false
 var start_world := 1 # --start-world=N: skip to World N with catch-up drafts.
 
 func _initialize() -> void:
@@ -75,6 +79,8 @@ func _run() -> void:
 			require_no_world1_clears = true
 		elif arg == "--trace":
 			trace = true
+		elif arg == "--tech":
+			use_tech = true
 		elif arg == "--density":
 			density = true
 		elif arg == "--require-win":
@@ -169,7 +175,7 @@ func _run() -> void:
 					if trace:
 						print("CAMPAIGN_TRACE ", JSON.stringify({
 							"seed":seed,"ship":ship_id,"difficulty":difficulty,"artifact":artifact_id,"pilot":pilot_id,"strategy":strategy,
-							"build":build_style,"hangar":hangar_style,"route":route_policy,
+							"build":build_style,"hangar":hangar_style,"route":route_policy,"tech":result.tech,
 							"routes":result.routes,"stages":result.stages,"final":result.final
 						}))
 					if build_style == "shielded":
@@ -351,6 +357,8 @@ func _trial(seed: int, ship_id: String, difficulty: String, strategy: String, bu
 	# launch rules. All future matrix runs exercise the actual regular UI rules.
 	if sim.has_method("enable_expedition_rules"):
 		sim.call("enable_expedition_rules")
+	if use_tech:
+		sim.study = TechPilot.data()
 	for knob in world_tuning:
 		var key: String = {"spawn": "spawn_scale", "health": "health_scale", "damage": "damage_scale"}[knob]
 		for world in range(4):
@@ -406,8 +414,11 @@ func _trial(seed: int, ship_id: String, difficulty: String, strategy: String, bu
 				fault = true
 				break
 			if sim.intermission_step == "prototype":
-				var prototype_index := _choose_prototype(sim, build_style)
-				if not sim.choose_prototype(prototype_index):
+				if use_tech and TechPilot.worth(sim, str(sim.tech.get("blueprint", "")), strategy, "prototype"):
+					if not sim.choose_blueprint():
+						fault = true
+						break
+				elif not sim.choose_prototype(_choose_prototype(sim, build_style)):
 					fault = true
 					break
 			var route := route_policy
@@ -419,7 +430,17 @@ func _trial(seed: int, ship_id: String, difficulty: String, strategy: String, bu
 			routes.append(route)
 			continue
 		if not sim.cards.is_empty():
-			_pick_upgrade(sim, build_style)
+			if use_tech and TechPilot.worth(sim, str(sim.tech.get("offer", "")), strategy, str(sim.tech.get("source", ""))):
+				if not Sim.Tech.take(sim, str(sim.tech.offer)):
+					fault = true
+					fault_reason = "Flight tech offer could not be installed"
+					break
+				continue
+			var partner := TechPilot.partner(sim, strategy) if use_tech else -1
+			if partner >= 0:
+				sim.choose_card(partner)
+			else:
+				_pick_upgrade(sim, build_style)
 			if not sim.pending_build_choices.is_empty() and str(sim.pending_build_choices[0].kind) == "swap":
 				sim._auto_resolve_build_choices()
 			if progression_profile != null and not sim.cards.is_empty():
@@ -505,7 +526,7 @@ func _trial(seed: int, ship_id: String, difficulty: String, strategy: String, bu
 	if progression_profile != null and sim.ended and not fault and not timed_out:
 		settlement = Progress.settle(progression_profile, sim)
 	return {
-		"settlement":settlement,
+		"settlement":settlement, "tech":sim.tech.get("owned", []).duplicate(),
 		"clears":int(sim.stage_clears), "won":bool(sim.won), "pilot_procs":sim.pilot_procs.duplicate(),
 		"hull":float(sim.hull), "casts":int(sim.ability_uses),
 		"timeout":timed_out, "fault":fault, "fault_reason":fault_reason, "stages":stage_reports, "routes":routes,
@@ -529,7 +550,7 @@ func _choose_trial_route(sim: RefCounted, group: String) -> bool:
 			# Pick from real eligible workshop choices. No fabricated weapon,
 			# rarity, reward or forced outcome.
 			var offers: Array = sim.get("mutation_offers")
-			if offers.is_empty() or not bool(sim.call("choose_lab_mutation", str(offers[0]))):
+			if offers.is_empty() or not bool(sim.call("choose_lab_mutation", TechPilot.lab(sim) if use_tech else str(offers[0]))):
 				return false
 		return true
 	return sim.choose_route(group)

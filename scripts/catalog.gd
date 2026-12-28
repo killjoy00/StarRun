@@ -182,6 +182,19 @@ static func ship(id: String) -> Dictionary:
 			return item
 	return SHIPS[0]
 
+## The reverse of share_hangar: how much of a full Hangar's Cores these ranks
+## are worth, from 0.0 to 1.0. Ignores what the player actually paid.
+static func hangar_share(ranks: Dictionary) -> float:
+	var owned := 0
+	var total := 0
+	for item in HANGAR:
+		for rank in range(int(item.max)):
+			var cost := price(str(item.id), rank)
+			total += cost
+			if rank < int(ranks.get(item.id, 0)):
+				owned += cost
+	return float(owned) / maxf(1.0, float(total))
+
 ## A Hangar bought with a share of a full Hangar's Cores (32 = 32%), the way
 ## a player spreading upgrades would: always the cheapest next rank. Used for
 ## the Daily's set Hangar and the balance bot's partial Hangars.

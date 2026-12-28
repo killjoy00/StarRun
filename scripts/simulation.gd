@@ -404,6 +404,7 @@ func enable_expedition_rules() -> bool:
 		income_version = 1
 		if tech.is_empty() and not intro_run and artifact_id != "drone_armada":
 			tech = Tech.fresh()
+			tech.hold = Catalog.hangar_share(meta) < Tech.STARTER_HANGAR
 	return true
 
 func expedition_active() -> bool:

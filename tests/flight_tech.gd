@@ -15,6 +15,7 @@ func flight(ids := [], seed := 4321):
 	var s := Sim.new(seed)
 	s.enable_expedition_rules()
 	s.tech.owned = ids.duplicate()
+	s.tech.hold = false # Fixtures use an empty Hangar; starter() covers the hold.
 	return s
 
 func enemy(s, x := 230, hp := 5000.0) -> Dictionary:
@@ -28,7 +29,9 @@ func bullet(p: Vector2) -> Dictionary:
 	return {"kind":"ordnance","p":p,"v":Vector2.ZERO,"source":"missile_bomber","damage":4.0,"hp":1.0}
 
 func _initialize() -> void:
+	starter()
 	drafts()
+	blackout()
 	casts()
 	mutations()
 	interceptions()
@@ -41,6 +44,48 @@ func _initialize() -> void:
 	surges()
 	print("FLIGHT TECH ",checks," checks, ",failures," failures")
 	quit(1 if failures else 0)
+
+func starter() -> void:
+	var s := Sim.new(4321)
+	s.enable_expedition_rules()
+	check(s.tech.hold,"empty Hangar holds tech in World 1")
+	var lead := enemy(s)
+	lead.elite_role = "leader"
+	s._damage_enemy(lead,99999,"pulse")
+	check(not s.tech.elite,"held World 1 grants no salvage")
+	for n in range(8):
+		s.pending_levels = 1
+		s._offer_cards()
+		check(s.tech.offer=="" and s.cards.size()>0 and s.choose_card(0),"World 1 draft stays regular")
+		while not s.pending_build_choices.is_empty(): s._auto_resolve_build_choices()
+	var copy := Sim.new()
+	check(copy.restore(bytes_to_var(var_to_bytes(s.snapshot()))) and copy.tech.hold,"hold survives resume")
+	copy.stage = 2
+	copy.pending_levels = 1
+	copy._offer_cards()
+	check(copy.tech.offer!="","first World 2 draft offers tech")
+	for share in [8,32,100]:
+		var built := Sim.new(1,Catalog.share_hangar(share))
+		built.enable_expedition_rules()
+		check(not built.tech.hold,"%d%% Hangar keeps World 1 offers" % share)
+	check(is_equal_approx(Catalog.hangar_share(Catalog.share_hangar(100)),1.0) and Catalog.hangar_share({})==0.0,"Hangar share bounds")
+
+func blackout() -> void:
+	var s = flight(["blackout"])
+	var fell := func(n: int):
+		for i in range(n):
+			s.enemies.clear()
+			s._damage_enemy(enemy(s),99999,"pulse")
+	fell.call(8)
+	check(s.jammer_left==2.0 and s.tech.uses.blackout==1,"eight kills jam for two seconds")
+	s.jammer_left = 0.0
+	fell.call(40)
+	check(s.jammer_left==0.0 and s.tech.uses.blackout==1,"kills during recharge do nothing")
+	s.tick += Tech.BLACKOUT_COOLDOWN
+	fell.call(7)
+	check(s.jammer_left==0.0,"recharge does not bank kills")
+	fell.call(1)
+	check(s.jammer_left==2.0 and s.tech.uses.blackout==2,"jams again after recharge")
 
 func drafts() -> void:
 	var s = flight()

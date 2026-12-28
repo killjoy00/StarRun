@@ -1,6 +1,6 @@
 # Flight tech
 
-On a new campaign flight, look for the first flight-tech option on the third eligible draft. The next one arrives three to six eligible drafts later. Pick it for that level or take a normal card. Rerolls and removals leave the featured choice alone. Auto-rank pauses for these hands. A flight holds up to eight pieces. The tutorial, Daily, Weekly, Gauntlet and Drone Armada use their own rules. Suspended flights retain their existing offers.
+On a new campaign flight, look for the first flight-tech option on the third eligible draft. The next one arrives three to six eligible drafts later. Pilots with less than 7% of a full Hangar see no draft or elite offers in World 1, where they still need guns and defenses. Their first World 2 draft includes one. Pick it for that level or take a normal card. Rerolls and removals leave the featured choice alone. Auto-rank pauses for these hands. A flight holds up to eight pieces. The tutorial, Daily, Weekly, Gauntlet and Drone Armada use their own rules. Suspended flights retain their existing offers.
 
 ## Discovery
 
@@ -10,6 +10,8 @@ On a new campaign flight, look for the first flight-tech option on the third eli
 - The offer draw has its own seed, excludes owned parts and the last three offers, and favors compatible gear two times in three when possible. The Mutation Lab retains one mutation per run. The Hangar and permanent prices are unchanged.
 
 ## Combat
+
+Blackout jams for two seconds, then recharges for six seconds from the jam. Kills during the recharge do not count, so enemy guns are back online for most of a fight.
 
 Afterimage copies the actual Pulse and Seeker volleys and echoes Arc and Lance on their firing cycles at reduced strength. Only the primary fire pass can be copied. Reverse Engineering preserves the fallen leader’s pattern, including guard screens, bomber pairs, mines, carrier sorties and lance beams.
 
@@ -50,4 +52,4 @@ Run `godot --headless --script tests/flight_tech.gd` and `godot --headless --scr
 
 Each pair shares a seed, ship, Hangar, casting policy and route preference. The ordinary pilot prioritizes guns and existing systems. The adaptive pilot evaluates the current hand, hull, arsenal and synergies, can refuse tech and considers all acquisition channels. That comparison measures the entire policy. It cannot isolate the effect of any one upgrade.
 
-`tools/tech_study.py` validates outcomes and reports wins, boss fight durations for cleared worlds, peaks, adoption and direct damage. A direction change means accepting an offer with no listed affinity to any previously installed tech. It may still fit a weapon. The strategy checks require repeated effects or substantial output and may overlap. A single run can satisfy several. The standard Difficulty experiment separately gates ordinary campaign balance.
+`tools/tech_study.py` validates outcomes and reports wins, boss fight durations for cleared worlds, peaks, adoption and direct damage. A direction change means accepting an offer with no listed affinity to any previously installed tech. It may still fit a weapon. The strategy checks require repeated effects or substantial output and may overlap. A single run can satisfy several. The Difficulty experiment plays every seed twice, on regular picks and with this adaptive pilot, and gates both.
