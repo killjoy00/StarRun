@@ -3,7 +3,8 @@ name: Difficulty experiment
 # parallel, with per-world spawn, health and damage multipliers. Measures
 # win rates against the difficulty targets (no Hangar never finishes, half
 # Hangar (p32, the midpoint of progression) wins 40-60%, max Hangar wins
-# 70%+) and on-screen density per world.
+# 70%+) and on-screen density per world. Every seed is played twice, with and
+# without flight tech, and both bots must meet the targets.
 #
 # Start it from the Actions tab (Run workflow) or by pushing a change to
 # .github/difficulty-experiment.json on a claude/ branch, or mark a PR
@@ -133,16 +134,21 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p logs
-          godot --headless --path . --script tests/balance_matrix.gd -- \
-            --seeds="$PER_CHUNK" --seed-offset=$((20 + CHUNK * PER_CHUNK)) \
-            --ship="$SHIP" --difficulty="$DIFFICULTY" --strategy=timed --hangar="$HANGAR" --start-world="$START_WORLD" \
-            --spawn="$SPAWN" --health="$HEALTH" --damage="$DAMAGE" --trace --density \
-            2>&1 | tee "logs/exp-$HANGAR-$SHIP-$CHUNK.log"
-          if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script' "logs/exp-$HANGAR-$SHIP-$CHUNK.log"; then
-            echo "::error::Godot reported a script error"
-            exit 1
-          fi
-          test "$(grep -c '^CAMPAIGN_TRACE ' "logs/exp-$HANGAR-$SHIP-$CHUNK.log")" -eq "$PER_CHUNK"
+          # The same seeds twice: once on regular cards, once taking flight tech.
+          for kind in exp tech; do
+            log="logs/$kind-$HANGAR-$SHIP-$CHUNK.log"
+            extra=(); if [ "$kind" = tech ]; then extra=(--tech); fi
+            godot --headless --path . --script tests/balance_matrix.gd -- \
+              --seeds="$PER_CHUNK" --seed-offset=$((20 + CHUNK * PER_CHUNK)) \
+              --ship="$SHIP" --difficulty="$DIFFICULTY" --strategy=timed --hangar="$HANGAR" --start-world="$START_WORLD" \
+              --spawn="$SPAWN" --health="$HEALTH" --damage="$DAMAGE" --trace --density "${extra[@]}" \
+              2>&1 | tee "$log"
+            if grep -Eq 'SCRIPT ERROR:|ERROR: Failed to load script' "$log"; then
+              echo "::error::Godot reported a script error"
+              exit 1
+            fi
+            test "$(grep -c '^CAMPAIGN_TRACE ' "$log")" -eq "$PER_CHUNK"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

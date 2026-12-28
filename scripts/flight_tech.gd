@@ -20,7 +20,7 @@ const PARTS := {
 	"dynamo":["Dynamo","Each interception restores 2 shield, even during recharge delay.",["capacitor_bank","guard_drones","flak","nova"]],
 	"screen":["Point Defense","Each temporary ally intercepts a nearby bullet every second.",["echo","parasite","assembly","nursery","foundry"]],
 	"relay":["Repair Relay","Convert excess hull repair into shield at half strength.",["mend","repair_bots","repair_matrix","capacitor_bank"]],
-	"blackout":["Blackout","Every 8th kill jams hostile guns for 2 seconds.",["parasite","emp","jammer"]],
+	"blackout":["Blackout","Every 8 kills jam hostile guns for 2s. Recharges in 6s.",["parasite","emp","jammer"]],
 	"uplink":["Drone Uplink","Every 8 drone hits launch a homing Seeker.",["wing_drones","echo","assembly","parasite","nursery"]],
 	"volatile":["Volatile Payload","Every 4th Seeker hit blasts nearby targets.",["foundry","seeker","uplink","gravity_well"]],
 	"nursery":["Drone Bay","Shield breaks launch two drones for 6s. Recharges in 4s.",["screen","recycler","uplink"]],
@@ -39,11 +39,21 @@ const LAB := [
 	{"id":"lance_pod","requires":"lance","name":"Hangar Lance","description":"Every 6 Lance hits launch two temporary drones."}
 ]
 
+# Under this share of a full Hangar, World 1 drafts are guns and defenses only.
+# Matched bot flights at 8% cleared World 1 every time with or without tech,
+# but with an empty Hangar an early part cost a needed rank (42% to 35%).
+const STARTER_HANGAR := 0.07
+const BLACKOUT_COOLDOWN := 360
+
 static func fresh() -> Dictionary:
 	return {"version":2,"payloads":[],"next":3,"elite":false,"source":"","blueprint":"","owned":[], "offer":"", "uses":{}, "meters":{}, "allies":[], "queue":[], "draft":0, "last":[], "reset":0, "mutation":""}
 
 static func available(s) -> bool:
 	return not s.tech.is_empty() and s.challenge.is_empty() and not s.intro_run and s.daily_day.is_empty() and s.artifact_id != "drone_armada"
+
+# Decided at launch and saved, so a flight never changes rules midway.
+static func held(s) -> bool:
+	return s.stage == 1 and bool(s.tech.get("hold",false))
 
 static func expanded(s) -> bool:
 	return s.tech.get("version",1) >= 2
@@ -58,6 +68,7 @@ static func offer(s) -> void:
 		return
 	t.draft += 1
 	var n: int = t.draft
+	if held(s): return
 	if expanded(s):
 		if not t.elite and n < t.next: return
 		t.source = "elite" if t.elite else "draft"
@@ -271,7 +282,7 @@ static func retired(s, n: int, replace := true) -> void:
 static func killed(s, enemy: Dictionary, weapon := "") -> void:
 	var t: Dictionary = s.tech
 	if str(enemy.kind).begins_with("boss"): return
-	if expanded(s) and t.owned.size()<limit(s) and enemy.get("elite_role","")=="leader" and s.stage<=4 and not t.get("elite_w"+str(s.stage),false):
+	if expanded(s) and not held(s) and t.owned.size()<limit(s) and enemy.get("elite_role","")=="leader" and s.stage<=4 and not t.get("elite_w"+str(s.stage),false):
 		t.elite = true
 		t["elite_w"+str(s.stage)] = true
 		s._log("Elite salvage · flight tech at next eligible upgrade")
@@ -281,7 +292,9 @@ static func killed(s, enemy: Dictionary, weapon := "") -> void:
 	if "chain" in t.owned: enqueue(s,"chain",enemy.p)
 	if "assembly" in t.owned and charge(t,"assembly",1,5)>0: ally(s,"assembly",300)
 	if "parasite" in t.owned and (s.jammer_left>0 or s.emp_left>0 or enemy.get("jam_until",0)>s.time): ally(s,"parasite",300)
-	if "blackout" in t.owned and charge(t,"blackout",1,8)>0:
+	# Kills during the recharge do not count, so guns always come back online.
+	if "blackout" in t.owned and s.tick>=int(t.meters.get("blackout_ready",0)) and charge(t,"blackout",1,8)>0:
+		t.meters["blackout_ready"] = s.tick + BLACKOUT_COOLDOWN
 		s.jammer_left = maxf(s.jammer_left,2.0)
 		count(t,"blackout")
 	if "mirror" in t.owned and enemy.get("elite_role","")=="leader":

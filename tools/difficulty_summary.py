@@ -8,10 +8,12 @@ Targets (Normal, full campaign):
   max Hangar  wins most runs (70%+)
 
 Usage: difficulty_summary.py <log> [<log> ...]
-Log names must end in -<hangar>-<ship>[-<chunk>].log.
+Log names must end in -<hangar>-<ship>[-<chunk>].log. Logs named tech-* come
+from the bot that also accepts flight tech. Both bots must meet the targets.
 """
 import collections
 import json
+import os
 import re
 import sys
 
@@ -20,7 +22,7 @@ import sys
 TARGETS = {"none": (0.0, 0.0), "p32": (0.40, 0.60), "max": (0.70, 1.0)}
 
 
-def main() -> int:
+def report(paths: list) -> bool:
     wins = collections.Counter()
     runs = collections.Counter()
     per_ship = collections.defaultdict(lambda: [0, 0])
@@ -34,7 +36,8 @@ def main() -> int:
     ship_cleared = collections.defaultdict(lambda: [0, 0, 0, 0])
     difficulty = "normal"
     start = "1"
-    for path in sys.argv[1:]:
+    installed = collections.defaultdict(list)
+    for path in paths:
         match = re.search(r"-(none|half|max|mid|p\d+)-([a-z]+)(?:-\d+)?\.log$", path)
         if not match:
             continue
@@ -61,6 +64,7 @@ def main() -> int:
                     entered[hangar][index] += 1
                     cleared[hangar][index] += int(stage["status"] == "cleared")
                     ship_cleared[(hangar, ship)][index] += int(stage["status"] == "cleared")
+                installed[hangar].append(len(trace.get("tech", [])))
                 wins[hangar] += int(won)
                 runs[hangar] += 1
                 per_ship[(hangar, ship)][0] += int(won)
@@ -124,7 +128,22 @@ def main() -> int:
         for hangar in ["none"] + sorted((h for h in runs if h.startswith("p")), key=lambda h: int(h[1:])) + ["half", "max", "mid"]:
             if cores[hangar]:
                 print(f"- {hangar}: {sum(cores[hangar]) / len(cores[hangar]):.0f} Cores, {sum(minutes[hangar]) / len(minutes[hangar]):.1f} min")
-    print("\nAll targets met." if ok else "\nTargets missed.")
+    if any(sum(counts) for counts in installed.values()):
+        print("\nFlight tech installed per run: " + ", ".join(f"{h} {sum(c) / len(c):.1f}" for h, c in installed.items()))
+    return ok
+
+
+def main() -> int:
+    paths = sys.argv[1:]
+    tech = [path for path in paths if os.path.basename(path).startswith("tech-")]
+    regular = [path for path in paths if path not in tech]
+    ok = True
+    for title, group in (("Regular picks only", regular), ("With flight tech", tech)):
+        if group:
+            print(f"## {title}\n")
+            ok = report(group) and ok
+            print()
+    print("All targets met." if ok else "Targets missed.")
     return 0
 
 

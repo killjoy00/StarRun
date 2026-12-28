@@ -425,6 +425,7 @@ func _run() -> void:
 		scene.sim.cards.clear()
 		scene._new_run()
 		scene.sim.meta.extra_card = 1
+		scene.sim.tech.hold = false
 		scene.sim.tech.draft = 2
 		scene.sim.pending_levels = 1
 		scene.sim._offer_cards()
