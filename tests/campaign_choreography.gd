@@ -31,7 +31,59 @@ func _attack(sim: RefCounted, core: Dictionary) -> void:
 func _parts(sim: RefCounted, role: String) -> Array:
 	return sim.enemies.filter(func(e): return e.kind == "boss_module" and str(e.role) == role and float(e.hp) > 0.0)
 
+# Overkill the pylons and core on every tick, the way a finished build does.
+func _overkill(sim: RefCounted, limit := 30.0) -> void:
+	while not sim.stage_transition_queued and sim.time - sim.boss_spawn_time < limit:
+		for part in _parts(sim, "pylon"):
+			sim._damage_enemy(part, 99999999.0, "nova")
+		var core: Dictionary = sim._boss_core()
+		if not core.is_empty():
+			sim._damage_enemy(core, 999999999.0, "nova")
+		sim.time += Sim.DT
+
+func _regent(setup: Callable) -> RefCounted:
+	var sim := Sim.new(15)
+	setup.call(sim)
+	sim.stage = 4
+	sim._spawn_boss()
+	return sim
+
+func _paced_regent() -> void:
+	var minimum: float = Sim.REGENT_ENTRY_SECONDS + 3.0 * Sim.REGENT_PHASE_SECONDS
+	var flight := _regent(func(s): s.enable_expedition_rules())
+	var core: Dictionary = flight._boss_core()
+	flight._damage_enemy(core, 999999999.0, "nova")
+	check(is_equal_approx(core.hp, core.max_hp), "paced Regent opens at full health")
+	flight.time += Sim.REGENT_ENTRY_SECONDS + Sim.REGENT_PHASE_SECONDS * 0.5
+	for part in _parts(flight, "pylon"):
+		flight._damage_enemy(part, 99999999.0, "nova")
+	flight._damage_enemy(core, 999999999.0, "nova")
+	check(absf(core.hp / core.max_hp - 0.825) < 0.001 and flight.late_boss_phase == 0, "health falls steadily under overkill")
+	check(flight.boss_phase_label() == "CORE BRACED - KEEP FIRING", "the boss panel explains the hold")
+	var resumed := Sim.new()
+	check(resumed.restore(bytes_to_var(var_to_bytes(flight.snapshot()))), "paced fight resumes")
+	for run in [flight, resumed]:
+		_overkill(run)
+		check(run.stage_transition_queued and absf(run.time - run.boss_spawn_time - minimum) < 0.2, "overkill still takes three attack rotations")
+	var slow := _regent(func(s): s.enable_expedition_rules())
+	slow.time += 60.0
+	core = slow._boss_core()
+	for part in _parts(slow, "pylon"):
+		slow._damage_enemy(part, 99999999.0, "nova")
+	slow._damage_enemy(core, 999999999.0, "nova")
+	check(slow.late_boss_phase == 1 and slow.boss_phase_label() != "CORE BRACED - KEEP FIRING", "slower builds see no hold")
+	for setup in [func(s): s.daily_day = "2026-01-01", func(s): s.challenge = {"kind":"weekly"}; s.enable_expedition_rules(), func(s): s.challenge = {"kind":"gauntlet"}]:
+		var other := _regent(setup)
+		check(not other._boss_core().has("phase_since"), "daily, weekly and gauntlet fights keep their rules")
+		_overkill(other)
+		check(other.stage_transition_queued and other.time - other.boss_spawn_time < 1.0, "competitive fights stay unpaced")
+	var old := _regent(func(s): s.enable_expedition_rules())
+	old._boss_core().erase("phase_since")
+	_overkill(old)
+	check(old.time - old.boss_spawn_time < 1.0, "a fight saved before pacing keeps its rules")
+
 func _run() -> void:
+	_paced_regent()
 	var catalog := Sim.new(1)
 	for world in range(1, 5):
 		var library: Array = Formations.WORLDS[world - 1]

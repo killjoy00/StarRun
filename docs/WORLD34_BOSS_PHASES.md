@@ -1,6 +1,6 @@
 # World 3/4 damage-driven boss objectives (issue #36)
 
-These bosses now have **three damage-driven stages**. There is **no cooldown or enforced invulnerability timer** between phases. Once players have damaged the core to a threshold *and destroyed its targetable components*, the next stage starts immediately. Auto-weapons automatically target live components; if a shot collides with the boss's large hit circle first, damage is redirected to a visible component.
+These bosses now have **three damage-driven stages**. There is **no cooldown or enforced invulnerability timer** between phases, except for the Regent pacing described at the end. Once players have damaged the core to a threshold *and destroyed its targetable components*, the next stage starts immediately. Auto-weapons automatically target live components; if a shot collides with the boss's large hit circle first, damage is redirected to a visible component.
 
 | Encounter | Stage 1 | Stage 2 | Stage 3 |
 | --- | --- | --- | --- |
@@ -20,4 +20,12 @@ The displayed core shield and named, ringed targetable objectives make the prote
 - `.github/workflows/playable.yml` remains the regular actual-four-world campaign, complete regression and UI/screenshot gate. Validate high-Hangar Wraith/Insane separately against real draft outcomes before shipping.
 - On iPhone TestFlight, verify the highlighted targets, shield ring, beam/heat/void overlaps, and sudden phase changes at 1× and 3×. Do not infer touch readability from headless CI.
 
-This is a deliberate alternative to adding more boss HP or mandatory phase waits.
+This was a deliberate alternative to adding more boss HP or mandatory phase waits.
+
+## Regent pacing (December 2026)
+
+The phases alone did not hold up against finished builds. In the 1,000-seed flight tech study, 80% of regular max-Hangar wins killed the Regent within two seconds, before it completed an attack.
+
+On regular campaign flights each Regent phase now lasts at least 4.5 seconds, about one gravity, void and beam rotation. The core's lowest reachable HP falls steadily to the phase threshold over that time, so damage always shows and there is no flat immunity window. A build that needs longer than 4.5 seconds per phase is not affected. HP, attacks and rewards are unchanged. The panel reads CORE BRACED - KEEP FIRING while a build outpaces it before the final phase.
+
+Daily, Weekly and Gauntlet fights, World 3, and Regent fights saved before this change keep the immediate phases above.
