@@ -4,7 +4,18 @@ const FusionArt = preload("res://scripts/fusion_art.gd")
 const CYAN := Color("66f5df")
 const AMBER := Color("ffc078")
 const VIOLET := Color("b3a3ff")
-const TRACK_ICONS := {"piercing_pulse":"pulse", "ricochet_pulse":"pulse", "split_seeker":"seeker", "breach_seeker":"seeker", "arc_reactor":"arc", "grounding_arc":"arc", "refracting_lance":"prism", "capacitor_lance":"capacitor", "beam_plating": "armor", "shield_restart": "regen", "hazard_seals": "insulation", "warp_repairs": "mend", "arc_start": "arc", "lance_start": "pulse", "boss_damage": "boss_hunter", "ordnance_damage": "seeker", "signature_rank": "amplifier", "cast_repair": "repair", "opening_charge": "coolant", "reroll_focus": "rerolls", "banish_relay": "banishes", "skip_patch": "skips", "module_salvage": "cores", "clean_clear": "bounty", "module_breaker": "boss_hunter", "point_defense": "deflector"}
+const TRACK_ICONS := {"piercing_pulse":"pulse", "ricochet_pulse":"pulse", "split_seeker":"seeker", "breach_seeker":"seeker", "arc_reactor":"arc", "grounding_arc":"arc", "refracting_lance":"prism", "capacitor_lance":"capacitor", "beam_plating": "armor", "shield_restart": "regen", "hazard_seals": "insulation", "warp_repairs": "mend", "arc_start": "arc", "lance_start": "pulse", "boss_damage": "boss_hunter", "ordnance_damage": "seeker", "signature_rank": "amplifier", "cast_repair": "repair", "opening_charge": "coolant", "reroll_focus": "rerolls", "banish_relay": "banishes", "skip_patch": "skips", "module_salvage": "cores", "clean_clear": "bounty", "module_breaker": "boss_hunter", "point_defense": "deflector",
+	# Codex, draft and workshop entries that borrow or own an insignia.
+	"pulse_battery":"capacitor", "pulse_mine":"ion_mine", "seeker_echo":"wing_drones", "seeker_net":"deflector", "arc_swarm":"seeker", "arc_void":"spiral", "lance_surge":"mend", "lance_pod":"wing_drones",
+	"duelist":"focus", "spotter":"targeting_mark", "breacher":"strike", "conductor":"signal", "tempest":"nova", "executioner":"lance", "lifeline":"siphon",
+	"pulse_start":"pulse", "pulse_tuning":"pulse", "seeker_start":"seeker", "arc_tuning":"arc", "lance_tuning":"lance", "ability_cooldown":"reboot", "ability_power":"star", "second_wind":"mend",
+	"bastion_lattice":"barrier", "volatile_core":"bomb", "null_harmonics":"jammer", "salvage_charter":"salvage", "breach_optics":"targeting_mark", "mirror_cell":"prism", "echo_coil":"signal", "emergency_safeguard":"aegis",
+	"boarding":"hook", "carrier_link":"signal", "broadside":"seeker", "resonance":"lance", "ice":"emp", "foundry":"gear", "capacitor_bank":"capacitor", "chain":"nova", "parasite":"hook", "echo":"overdrive", "recycler":"reboot", "assembly":"gear", "gravity_well":"spiral", "reactor":"atom", "mirror":"prism", "dynamo":"atom", "screen":"deflector", "relay":"mend", "blackout":"jammer", "uplink":"signal", "volatile":"bomb", "nursery":"guard_drones", "rebound":"arc", "induction":"overload", "starlight":"star"}
+## Menus frame the insignia in a hexagonal plate; combat keeps the ring.
+var plate := false
+var accent := Color(0, 0, 0, 0)
+## An undiscovered entry: the same plate, dark, with a question mark.
+var locked := false
 var icon_id := "pulse"
 
 func _ready() -> void:
@@ -20,13 +31,29 @@ func _draw() -> void:
 		color = AMBER
 	elif display_id in ["arc", "arcwing", "chrono", "coolant", "tactician", "nyx"]:
 		color = VIOLET
+	if plate and accent.a > 0.0:
+		color = accent
+	if plate:
+		var tint := Color("41566b") if locked else color
+		draw_set_transform(center, 0.0, Vector2.ONE * s)
+		var rim := FusionArt.polygon(Vector2.ZERO, 17.0)
+		draw_colored_polygon(rim, Color("101d2c").lerp(tint, 0.0 if locked else 0.16))
+		FusionArt.outline(self, rim, Color(tint, 0.6 if locked else 0.9), 1.3)
+		if locked:
+			draw_polyline(PackedVector2Array([Vector2(-3.5, -3.5), Vector2(-1.5, -6.5), Vector2(1.5, -6.5), Vector2(3.5, -3.5), Vector2(0, 0), Vector2(0, 2.5)]), tint.lightened(0.25), 2.0, true)
+			draw_circle(Vector2(0, 6.5), 1.4, tint.lightened(0.25))
+			draw_set_transform(Vector2.ZERO)
+			return
 	draw_set_transform(center, 0.0, Vector2.ONE * s)
 	if FusionArt.PALETTES.has(display_id):
 		FusionArt.badge(self, display_id)
 		draw_set_transform(Vector2.ZERO)
 		return
-	draw_circle(Vector2.ZERO, 17.0, Color(color, 0.08))
-	draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 28, Color(color, 0.45), 1.3, true)
+	if plate:
+		draw_set_transform(center, 0.0, Vector2.ONE * s * 0.70)
+	else:
+		draw_circle(Vector2.ZERO, 17.0, Color(color, 0.08))
+		draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 28, Color(color, 0.45), 1.3, true)
 	match display_id:
 		"wing_drones":
 			for side in [-1,1]:
@@ -161,6 +188,79 @@ func _draw() -> void:
 			draw_arc(Vector2.ZERO,12,0,TAU,30,Color(color,0.8),2.2,true)
 		"heat":
 			draw_colored_polygon(PackedVector2Array([Vector2(-4,-14),Vector2(5,-4),Vector2(1,3),Vector2(8,12),Vector2(-8,12),Vector2(-5,3)]),color)
+		"lance":
+			draw_line(Vector2(0,13),Vector2(0,-14),Color(color,0.35),7,true)
+			draw_line(Vector2(0,13),Vector2(0,-14),Color.WHITE,2.4,true)
+			for side in [-1,1]:
+				draw_line(Vector2(side*9,12),Vector2(side*3,4),color,2.4,true)
+		"targeting_mark":
+			for i in range(4):
+				var v := Vector2.from_angle(i*TAU/4+TAU/8)
+				draw_polyline(PackedVector2Array([v*13+v.orthogonal()*5,v*13,v*13-v.orthogonal()*5]),color,2.2,true)
+			draw_circle(Vector2.ZERO,3.5,AMBER)
+		"signal":
+			draw_circle(Vector2(0,8),3,Color.WHITE)
+			for radius in [8.0,14.0,20.0]:
+				draw_arc(Vector2(0,8),radius,PI*1.22,PI*1.78,16,color,2.4,true)
+		"bomb":
+			draw_circle(Vector2(-1,3),9,Color(color,0.55))
+			draw_arc(Vector2(-1,3),9,0,TAU,28,color,2.0,true)
+			draw_line(Vector2(5,-4),Vector2(9,-9),color,2.6,true)
+			draw_colored_polygon(FusionArt.polygon(Vector2(11,-11),4,4),AMBER)
+		"hook":
+			draw_circle(Vector2.ZERO,3.5,Color.WHITE)
+			for i in range(3):
+				var v := Vector2.from_angle(i*TAU/3-PI/2)
+				draw_polyline(PackedVector2Array([v*4,v*11+v.orthogonal()*5,v*14-v.orthogonal()*2]),color,2.5,true)
+		"gear":
+			for i in range(8):
+				var v := Vector2.from_angle(i*TAU/8)
+				draw_line(v*8,v*13,color,4.0,true)
+			draw_arc(Vector2.ZERO,8,0,TAU,28,color,3.0,true)
+			draw_circle(Vector2.ZERO,3,AMBER)
+		"spiral":
+			var curl := PackedVector2Array()
+			for i in range(40):
+				curl.append(Vector2.from_angle(i*0.33)*(1.5+i*0.31))
+			draw_polyline(curl,color,2.4,true)
+			draw_circle(Vector2.ZERO,2.5,Color.WHITE)
+		"atom":
+			for i in range(3):
+				draw_set_transform(center,i*PI/3.0,Vector2(1.0,0.40)*s*(0.70 if plate else 1.0))
+				draw_arc(Vector2.ZERO,13,0,TAU,32,color,2.2,true)
+			draw_set_transform(center,0.0,Vector2.ONE*s*(0.70 if plate else 1.0))
+			draw_circle(Vector2.ZERO,3.2,Color.WHITE)
+		"star":
+			var spikes := PackedVector2Array()
+			for i in range(8):
+				spikes.append(Vector2.from_angle(i*TAU/8-PI/2)*(14.0 if i%2==0 else 4.5))
+			draw_colored_polygon(spikes,color)
+			draw_circle(Vector2.ZERO,2.5,Color.WHITE)
+		"swap":
+			for side in [-1,1]:
+				draw_line(Vector2(-10*side,5*side),Vector2(9*side,5*side),color,2.6,true)
+				draw_polyline(PackedVector2Array([Vector2(4*side,0),Vector2(10*side,5*side),Vector2(4*side,10*side)]),color,2.6,true)
+		"trophy":
+			draw_colored_polygon(PackedVector2Array([Vector2(-8,-12),Vector2(8,-12),Vector2(6,-1),Vector2(0,4),Vector2(-6,-1)]),color)
+			for side in [-1,1]:
+				draw_arc(Vector2(side*8,-7),4.5,-PI/2 if side>0 else PI/2,PI/2 if side>0 else PI*1.5,12,color,2.0,true)
+			draw_line(Vector2(0,3),Vector2(0,9),color,3.0,true)
+			draw_line(Vector2(-6,11),Vector2(6,11),color,3.0,true)
+		"medal":
+			for side in [-1,1]:
+				draw_line(Vector2(side*7,-14),Vector2(side*2,-3),Color(color,0.7),4.0,true)
+			draw_circle(Vector2(0,4),8,Color(color,0.35))
+			draw_arc(Vector2(0,4),8,0,TAU,28,color,2.4,true)
+			draw_circle(Vector2(0,4),2.8,Color.WHITE)
+		"calendar":
+			draw_rect(Rect2(-11,-9,22,20),color,false,2.4)
+			draw_line(Vector2(-11,-3),Vector2(11,-3),color,2.4)
+			for x in [-5,5]:
+				draw_line(Vector2(x,-13),Vector2(x,-7),color,2.4)
+			draw_rect(Rect2(-3,1,6,6),AMBER)
+		"infinity":
+			for side in [-1,1]:
+				draw_arc(Vector2(side*6,0),6,0,TAU,24,color,2.8,true)
 		_:
 			draw_colored_polygon(PackedVector2Array([Vector2(0,-13),Vector2(12,0),Vector2(0,13),Vector2(-12,0)]),color)
 	draw_set_transform(Vector2.ZERO)

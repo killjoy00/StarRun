@@ -826,6 +826,25 @@ func _icon_button(parent: Node, kind: String, action: Callable, tooltip: String)
 	icon.offset_bottom = -11
 	return button
 
+## Title navigation: an icon over its label, sharing one tap target.
+func _nav_button(parent: Node, title: String, kind: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = title
+	Kit.style_button(button, "secondary", 14, 10, 2.0)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBox = button.get_theme_stylebox(state)
+		style.content_margin_top = 32.0
+		style.content_margin_bottom = 5.0
+	button.custom_minimum_size.y = 58
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(action)
+	parent.add_child(button)
+	var icon := Kit.glyph(button, kind, Kit.CYAN, 24)
+	icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	icon.offset_top = 8
+	icon.offset_bottom = 32
+	return button
+
 func _wallet() -> Control:
 	var chip := PanelContainer.new()
 	chip.add_theme_stylebox_override("panel", Kit.box(Color("1f1910"), Color("4d3c22"), 22, 1, 12, 7))
@@ -870,7 +889,7 @@ func _backdrop(alpha: float) -> void:
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		art.size = screen
-		art.modulate = Color(0.30, 0.38, 0.52, 0.32)
+		art.modulate = Color(0.55, 0.66, 0.82, 0.55)
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		overlay.add_child(art)
 
@@ -1034,7 +1053,7 @@ func _sheet(title: String, eyebrow: String = "", dismiss: Callable = Callable(),
 func _tap_card(parent: Node, action: Callable, accent: Color, selected: bool = false) -> Dictionary:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE_HI if selected else Kit.SURFACE, accent if selected else Kit.LINE, 14, 2 if selected else 1, 0, 0))
+	panel.add_theme_stylebox_override("panel", Kit.plate(accent if selected else Kit.LINE, selected, 0, 0))
 	parent.add_child(panel)
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 14)
@@ -1049,26 +1068,54 @@ func _tap_card(parent: Node, action: Callable, accent: Color, selected: bool = f
 	pad.add_child(content)
 	var hit := Button.new()
 	hit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	hit.add_theme_stylebox_override("hover", Kit.box(Color(accent, 0.04), Color(accent, 0.65), 14, 1, 0, 0))
-	hit.add_theme_stylebox_override("pressed", Kit.box(Color(accent, 0.14), accent, 14, 2, 0, 0))
-	hit.add_theme_stylebox_override("focus", Kit.box(Color(0, 0, 0, 0), Kit.AMBER, 14, 2, 0, 0))
+	hit.add_theme_stylebox_override("hover", Kit.clip_corners(Kit.box(Color(accent, 0.04), Color(accent, 0.65), 14, 1, 0, 0), 14))
+	hit.add_theme_stylebox_override("pressed", Kit.clip_corners(Kit.box(Color(accent, 0.14), accent, 14, 2, 0, 0), 14))
+	hit.add_theme_stylebox_override("focus", Kit.clip_corners(Kit.box(Color(0, 0, 0, 0), Kit.AMBER, 14, 2, 0, 0), 14))
 	hit.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
 	hit.pressed.connect(action)
 	panel.add_child(hit)
 	return {"panel": panel, "content": content, "button": hit}
 
-func _info_card(parent: Node, heading: String, detail: String, accent: Color = Kit.CYAN) -> PanelContainer:
+func _info_card(parent: Node, heading: String, detail: String, accent: Color = Kit.CYAN, icons: Array = []) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Kit.LINE, 14, 1, 14, 12))
+	panel.add_theme_stylebox_override("panel", Kit.plate())
 	parent.add_child(panel)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 4)
-	panel.add_child(content)
+	var content: VBoxContainer
+	if icons.is_empty():
+		content = VBoxContainer.new()
+		content.add_theme_constant_override("separation", 4)
+		panel.add_child(content)
+	else:
+		content = _emblem_row(panel, icons, accent, 44.0)
 	if not heading.is_empty():
 		Kit.caps(content, heading, accent, 13)
 	Kit.label(content, detail, 16, Kit.TEXT, true)
 	return panel
+
+## An emblem beside a column of text. Returns the column.
+func _emblem_row(parent: Node, icons: Array, accent: Color, px: float = 52.0) -> VBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	if icons.size() > 1:
+		Kit.cluster(row, icons, accent, px)
+	else:
+		Kit.emblem(row, str(icons[0]), accent, px)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 3)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(column)
+	return column
+
+func _emblem_card(parent: Node, icons: Array, accent: Color) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", Kit.plate())
+	parent.add_child(panel)
+	return _emblem_row(panel, icons, accent)
 
 func _tiles(parent: Node, items: Array) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -1077,7 +1124,7 @@ func _tiles(parent: Node, items: Array) -> HBoxContainer:
 	for item in items:
 		var tile := PanelContainer.new()
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Kit.LINE, 12, 1, 12, 10))
+		tile.add_theme_stylebox_override("panel", Kit.plate(Kit.LINE, false, 12, 10))
 		row.add_child(tile)
 		var stack := VBoxContainer.new()
 		stack.add_theme_constant_override("separation", 0)
@@ -1188,8 +1235,11 @@ func _show_menu() -> void:
 	# of the ship illustration, including on a narrow phone.
 	var hero_frame := PanelContainer.new()
 	hero_frame.name = "LoadoutPanel"
-	hero_frame.add_theme_stylebox_override("panel", Kit.box(Color("060c17"), Kit.LINE, 12, 1, 0, 0))
+	hero_frame.add_theme_stylebox_override("panel", Kit.plate(Kit.LINE, false, 1, 1))
 	hero_frame.clip_contents = true
+	# The ship takes whatever height the rest of the title leaves free.
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hero_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(hero_frame)
 	var preview_stack := VBoxContainer.new()
 	preview_stack.add_theme_constant_override("separation", 0)
@@ -1197,6 +1247,7 @@ func _show_menu() -> void:
 	var ship_slot := Control.new()
 	ship_slot.name = "ShipArtSlot"
 	ship_slot.custom_minimum_size = Vector2(0, 110)
+	ship_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_slot.clip_contents = true
 	ship_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview_stack.add_child(ship_slot)
@@ -1213,7 +1264,7 @@ func _show_menu() -> void:
 
 	var loadout_strip := PanelContainer.new()
 	loadout_strip.name = "SelectedLoadoutStrip"
-	loadout_strip.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Kit.LINE, 0, 0, 12, 6))
+	loadout_strip.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Color(0, 0, 0, 0), 0, 0, 12, 6))
 	preview_stack.add_child(loadout_strip)
 	var loadout_row := HBoxContainer.new()
 	loadout_row.add_theme_constant_override("separation", 10)
@@ -1242,12 +1293,12 @@ func _show_menu() -> void:
 	var record: Dictionary = profile.daily_records.get(daily.day, {})
 	var daily_panel := PanelContainer.new()
 	daily_panel.name = "DailyPanel"
-	daily_panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Kit.LINE, 12, 1, 12, 8))
+	daily_panel.add_theme_stylebox_override("panel", Kit.plate(Kit.LINE, false, 12, 8))
 	body.add_child(daily_panel)
 	var daily_content := VBoxContainer.new()
 	daily_content.add_theme_constant_override("separation", 4)
 	daily_panel.add_child(daily_content)
-	Kit.label(daily_content, "Daily · %s UTC" % str(daily.day), 18, Kit.TEXT)
+	Kit.label(daily_content, "Daily · %s UTC" % _pretty_day(str(daily.day)), 18, Kit.TEXT)
 	var daily_ship: Dictionary = Catalog.ship(str(daily.ship))
 	var daily_pilot: Dictionary = Catalog.pilot(str(daily.pilot))
 	Kit.label(daily_content, "%s · %s · Normal · %s Hangar" % [_name_part(str(daily_ship.name), 0), _name_part(str(daily_pilot.name), 0), str(Progress.daily_hangar_grade(str(daily.day)).name)], 14, Kit.MUTED, true)
@@ -1282,22 +1333,25 @@ func _show_menu() -> void:
 		segment.pressed.connect(_set_difficulty.bind(str(id)))
 		segments.add_child(segment)
 	_start_world_picker(body, current)
-	# A short navigation rail stays above the thumb-reachable primary action.
-	# Two short rows: five labels in one row were cut off ("Hanga...") on phones.
+	# One row of labelled icons above the thumb-reachable primary action. The
+	# groups split 3:2 so all five buttons come out the same width.
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 6)
+	bottom.add_child(nav)
 	var row := HBoxContainer.new()
 	row.name = "MenuNavTop"
-	row.add_theme_constant_override("separation", 6)
-	bottom.add_child(row)
-	_ui_button(row, "Hangar", _show_hangar, "ghost", 42, true)
-	_ui_button(row, "Codex", _show_codex, "ghost", 42, true).tooltip_text = "Every upgrade, fusion and team-up you have found"
-	var awards_button := _ui_button(row, "Awards", _show_achievements, "ghost", 42, true)
-	awards_button.tooltip_text = "Achievements and milestones"
 	var row2 := HBoxContainer.new()
 	row2.name = "MenuNavBottom"
-	row2.add_theme_constant_override("separation", 6)
-	bottom.add_child(row2)
-	_ui_button(row2, "Rivals", _show_rival_journal, "ghost", 42, true)
-	_ui_button(row2, "Guide", _show_briefing.bind(false), "ghost", 42, true)
+	for group in [[row, 3.0], [row2, 2.0]]:
+		group[0].add_theme_constant_override("separation", 6)
+		group[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		group[0].size_flags_stretch_ratio = group[1]
+		nav.add_child(group[0])
+	_nav_button(row, "Hangar", "hangar", _show_hangar)
+	_nav_button(row, "Codex", "codex", _show_codex).tooltip_text = "Every upgrade, fusion and team-up you have found"
+	_nav_button(row, "Awards", "awards", _show_achievements).tooltip_text = "Achievements and milestones"
+	_nav_button(row2, "Rivals", "rivals", _show_rival_journal)
+	_nav_button(row2, "Guide", "guide", _show_briefing.bind(false))
 	var primary: Button
 	if saved.is_empty():
 		if profile.intro_status == "available":
@@ -1386,6 +1440,8 @@ func _on_native_share_failed(_error_message: String) -> void:
 	pending_share_text = ""
 	_copy_daily_share_text(text_value)
 
+const AWARD_ICONS := {"FLIGHT":"kestrel", "CAMPAIGN":"trophy", "MASTERY":"medal", "BUILDS":"gear", "TACTICS":"focus", "DAILY":"calendar", "ENDLESS":"infinity", "DISCOVERY":"signal"}
+
 func _show_achievements() -> void:
 	mode = "achievements"
 	Progress.prepare(profile)
@@ -1399,11 +1455,24 @@ func _show_achievements() -> void:
 		var id: String = str(item.id)
 		var is_unlocked: bool = unlocked.has(id)
 		if bool(item.get("local_only", false)) and not is_unlocked:
-			_info_card(view.body, "Secret achievement", "Keep playing to find it.", Kit.MUTED)
+			var secret := _emblem_card(view.body, [""], Kit.MUTED)
+			(secret.get_parent().get_child(0) as IconBadge).locked = true
+			Kit.caps(secret, "Secret achievement", Kit.MUTED, 14)
+			Kit.label(secret, "Keep playing to find it.", 16, Kit.TEXT, true)
 			continue
 		var done: int = mini(int(item.target), Progress.progress(profile, id))
-		var status_text := ("Earned %s" % _pretty_day(str(unlocked.get(id, "")))) if is_unlocked else ("%d / %d" % [done, int(item.target)])
-		_info_card(view.body, str(item.name), "%s\n%s" % [str(item.description), status_text], Kit.AMBER if is_unlocked else Kit.MUTED)
+		var tint := Kit.AMBER if is_unlocked else Color("6f879e")
+		var info := _emblem_card(view.body, [AWARD_ICONS.get(str(item.category), "medal")], tint)
+		Kit.caps(info, str(item.name), Kit.AMBER if is_unlocked else Kit.TEXT, 14)
+		Kit.label(info, str(item.description), 16, Kit.TEXT if is_unlocked else Kit.MUTED, true)
+		if is_unlocked:
+			Kit.label(info, "Earned %s" % _pretty_day(str(unlocked.get(id, ""))), 14, Kit.MUTED)
+		else:
+			var progress_row := HBoxContainer.new()
+			progress_row.add_theme_constant_override("separation", 10)
+			info.add_child(progress_row)
+			Kit.meter(progress_row, float(done) / float(item.target), Kit.CYAN, 5).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			Kit.label(progress_row, "%s / %s" % [_num(done), _num(int(item.target))], 14, Kit.MUTED)
 	_focus(_ui_button(view.footer, "Back to Star/Run", _show_menu, "primary", 54, true))
 
 ## Discovery codex. Entries stay hidden until a flight shows them.
@@ -1414,18 +1483,52 @@ func _show_codex() -> void:
 	var view := _page(1.0, true, 540.0)
 	_page_header(view.top, "FOUND IN FLIGHT", "Codex", _show_menu)
 	Kit.label(view.top, "%d of %d found" % [Codex.found_count(profile), Codex.total()], 15, Kit.MUTED, true)
+	Kit.meter(view.top, float(Codex.found_count(profile)) / float(Codex.total()), Kit.CYAN, 5)
 	_tabs(view.top, Codex.TABS, codex_tab, _codex_tab)
-	if codex_tab == "Team-ups":
-		for ship in Catalog.SHIPS:
-			_info_card(view.body,ship.name,ship.description,Kit.CYAN)
 	var found: Dictionary = profile.codex
 	var entries: Array = Codex.entries(codex_tab)
 	Kit.label(view.body, "%d of %d %s" % [Codex.found_count(profile, codex_tab), entries.size(), codex_tab.to_lower()], 15, Kit.MUTED, true)
+	var accent: Color = {"Fusions":Kit.VIOLET, "Evolutions":Kit.AMBER}.get(codex_tab, Kit.CYAN)
+	var missing := {}
 	for entry in entries:
-		if found.has(str(entry.key)):
-			_info_card(view.body, "%s  ·  %s" % [str(entry.name), str(entry.tag)], str(entry.detail), Kit.CYAN)
-		else:
-			_info_card(view.body, "???", str(entry.hint), Kit.MUTED)
+		if not found.has(str(entry.key)):
+			missing[str(entry.hint)] = int(missing.get(str(entry.hint), 0)) + 1
+			continue
+		var info := _emblem_card(view.body, entry.icons, accent)
+		Kit.caps(info, str(entry.name), Color.WHITE, 15)
+		Kit.label(info, str(entry.tag), 14, accent, true)
+		Kit.label(info, str(entry.detail), 16, Kit.TEXT, true)
+	# Undiscovered entries share a hint, so say it once above their blanks.
+	for hint in missing:
+		Kit.label(view.body, hint, 15, Kit.MUTED, true)
+		var blanks := HFlowContainer.new()
+		blanks.add_theme_constant_override("h_separation", 6)
+		blanks.add_theme_constant_override("v_separation", 6)
+		view.body.add_child(blanks)
+		for i in range(missing[hint]):
+			Kit.emblem(blanks, "", Kit.MUTED, 40.0, true)
+	if codex_tab == "Team-ups":
+		for ship in Catalog.SHIPS:
+			var panel := PanelContainer.new()
+			panel.add_theme_stylebox_override("panel", Kit.plate())
+			view.body.add_child(panel)
+			var ship_row := HBoxContainer.new()
+			ship_row.add_theme_constant_override("separation", 12)
+			panel.add_child(ship_row)
+			var art := TextureRect.new()
+			art.texture = HangarBay.SHIPS[str(ship.id)]
+			art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			art.custom_minimum_size = Vector2(64, 64)
+			art.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ship_row.add_child(art)
+			var about := VBoxContainer.new()
+			about.add_theme_constant_override("separation", 3)
+			about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ship_row.add_child(about)
+			Kit.caps(about, str(ship.name), Color.WHITE, 15)
+			Kit.label(about, str(ship.description), 16, Kit.TEXT, true)
 	_keep_scroll(reading_scroll, prior)
 	_focus(_ui_button(view.footer, "Back to Star/Run", _show_menu, "primary", 54, true))
 
@@ -1447,7 +1550,7 @@ func _pretty_day(day: String) -> String:
 
 func _rival_identity(parent: Node, record: Dictionary, note: String) -> void:
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", Kit.box(Color("18151f"), Kit.DANGER, 14, 2, 12, 12))
+	frame.add_theme_stylebox_override("panel", Kit.clip_corners(Kit.box(Color("18151f"), Kit.DANGER, 14, 2, 12, 12), 14))
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(frame)
 	var content := VBoxContainer.new()
@@ -1895,16 +1998,12 @@ func _hangar_row(parent: Node, entry: Dictionary) -> void:
 	var price := Catalog.price(entry.id, bought)
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Color("2a5450") if bought > 0 else Kit.LINE, 12, 1, 12, 12))
+	panel.add_theme_stylebox_override("panel", Kit.plate(Color("2a5450") if bought > 0 else Kit.LINE, false, 12, 12))
 	parent.add_child(panel)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	panel.add_child(row)
-	var badge := IconBadge.new()
-	badge.icon_id = entry.id
-	badge.custom_minimum_size = Vector2(36, 36)
-	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	row.add_child(badge)
+	Kit.emblem(row, str(entry.id), Color(0, 0, 0, 0) if bought > 0 else Color("7d93a8"), 44.0)
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation", 4)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2166,8 +2265,9 @@ func _show_build_choice() -> void:
 			var key: String = str(target)
 			var option := _tap_card(body, _choose_build_decision.bind(key), Kit.AMBER)
 			option.panel.name = "SwapAbility" + key.to_pascal_case()
-			Kit.label(option.content, "Replace " + str(sim.content.abilities[key].name), 19, Color.WHITE, true)
-			Kit.label(option.content, "Lose rank %d of this ability. Learn %s." % [int(sim.upgrades[key]), str(sim.content.abilities[id].name)], 16, Kit.TEXT, true)
+			var swap_info := _emblem_row(option.content, [key], Kit.AMBER)
+			Kit.label(swap_info, "Replace " + str(sim.content.abilities[key].name), 19, Color.WHITE, true)
+			Kit.label(swap_info, "Lose rank %d of this ability. Learn %s." % [int(sim.upgrades[key]), str(sim.content.abilities[id].name)], 16, Kit.TEXT, true)
 			if first_option == null:
 				first_option = option.button
 		var back := _ui_button(view.bottom, "Keep abilities · back to draft", _choose_build_decision.bind("back"), "secondary", 54, true)
@@ -2180,11 +2280,11 @@ func _show_build_choice() -> void:
 		for option in sim.content.weapon_evolutions[id]:
 			var card := _tap_card(body, _choose_build_decision.bind(str(option.id)), Kit.AMBER)
 			card.panel.name = "EvolutionChoice" + str(option.id).to_pascal_case()
-			Kit.caps(card.content, str(option.get("role", "")), Kit.AMBER, 12)
-			var title := Kit.label(card.content, str(option.name), 20, Color.WHITE, true)
+			var info := _emblem_row(card.content, [str(option.id)], Kit.AMBER, 60.0)
+			Kit.caps(info, str(option.get("role", "")), Kit.AMBER, 13)
+			var title := Kit.label(info, str(option.name), 20, Color.WHITE, true)
 			title.add_theme_font_override("font", Kit.font(0, 0.45))
-			Kit.label(card.content, str(option.description), 16, Kit.TEXT, true)
-			Kit.caps(card.content, "TAP TO INSTALL", Kit.CYAN, 12)
+			Kit.label(info, str(option.description), 16, Kit.TEXT, true)
 			if first_option == null:
 				first_option = card.button
 	else:
@@ -2192,20 +2292,30 @@ func _show_build_choice() -> void:
 		_page_header(view.top, "ABILITY PAIR READY", "Fuse or keep both?")
 		var fusion := _tap_card(body, _choose_build_decision.bind("fuse"), Kit.VIOLET)
 		fusion.panel.name = "FusionChoiceFuse"
-		Kit.caps(fusion.content, "FUSE · FREE ONE SLOT", Kit.VIOLET, 12)
+		_fusion_parts(fusion.content, spec)
 		var fusion_title := Kit.label(fusion.content, "Fuse · " + str(spec.name), 20, Color.WHITE, true)
 		fusion_title.add_theme_font_override("font", Kit.font(0, 0.45))
 		Kit.label(fusion.content, str(spec.description) + "\nBoth abilities become one new ability at rank 1. Frees a slot.", 16, Kit.TEXT, true)
-		Kit.caps(fusion.content, "TAP TO FUSE", Kit.CYAN, 12)
 		first_option = fusion.button
 		var keep := _tap_card(body, _choose_build_decision.bind("keep"), Kit.CYAN)
 		keep.panel.name = "FusionChoiceKeep"
-		Kit.caps(keep.content, "KEEP SEPARATE", Kit.CYAN, 12)
-		var keep_title := Kit.label(keep.content, "Keep both abilities", 20, Color.WHITE, true)
+		var keep_info := _emblem_row(keep.content, spec.parts, Kit.CYAN, 60.0)
+		var keep_title := Kit.label(keep_info, "Keep both abilities", 20, Color.WHITE, true)
 		keep_title.add_theme_font_override("font", Kit.font(0, 0.45))
-		Kit.label(keep.content, "Keep both abilities as they are. This fusion won't be offered again this run.", 16, Kit.TEXT, true)
-		Kit.caps(keep.content, "TAP TO KEEP BOTH", Kit.CYAN, 12)
+		Kit.label(keep_info, "This fusion won't be offered again this run.", 16, Kit.TEXT, true)
 	_focus(first_option)
+
+## The two abilities, then what they become.
+func _fusion_parts(parent: Node, spec: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	Kit.emblem(row, str(spec.parts[0]), Kit.CYAN, 48.0).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Kit.glyph(row, "plus", Kit.MUTED, 18)
+	Kit.emblem(row, str(spec.parts[1]), Kit.CYAN, 48.0).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Kit.glyph(row, "next", Kit.MUTED, 18)
+	Kit.emblem(row, str(spec.id), Kit.VIOLET, 68.0)
 
 func _choose_build_decision(value: String) -> void:
 	if mode != "build_choice" or not sim.resolve_build_choice(value):
@@ -2278,8 +2388,9 @@ func _show_cards(play_sound: bool = true, arrival_notice: String = "") -> void:
 				break
 		var heading: String = "FLIGHT TECH  ·  " + part[0] if match_name.is_empty() else part[0] + "  ·  Pairs with " + match_name
 		if sim.tech.get("source","")=="elite": heading = "ELITE SALVAGE  ·  " + part[0]
-		Kit.label(choice.content, heading, 17, Kit.VIOLET, true)
-		Kit.label(choice.content, part[1], 15, Kit.TEXT, true)
+		var tech_info := _emblem_row(choice.content, [id], Kit.VIOLET, 44.0)
+		Kit.label(tech_info, heading, 17, Kit.VIOLET, true)
+		Kit.label(tech_info, part[1], 15, Kit.TEXT, true)
 	else:
 		var names := PackedStringArray()
 		for slot in sim.active_slots:
@@ -2381,7 +2492,7 @@ func _draft_card(parent: Node, i: int) -> void:
 	var view := _tap_card(parent, action, Kit.DANGER if banish_mode else accent, recommended)
 	# A fusion or breakpoint gets an accent edge.
 	if not recommended and not banish_mode and (not fusion.is_empty() or reaches_milestone):
-		view.panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, accent, 14, 2, 0, 0))
+		view.panel.add_theme_stylebox_override("panel", Kit.plate(accent, true, 0, 0))
 	var hit: Button = view.button
 	if banish_mode and not removable:
 		hit.disabled = true
@@ -2391,14 +2502,17 @@ func _draft_card(parent: Node, i: int) -> void:
 	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view.content.add_child(row)
+	var badge_column := VBoxContainer.new()
+	badge_column.add_theme_constant_override("separation", 5)
+	badge_column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	badge_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(badge_column)
 	if id == "core_cache":
-		row.add_child(Kit.core_icon(40))
+		badge_column.add_child(Kit.core_icon(48))
 	else:
-		var badge := IconBadge.new()
-		badge.icon_id = fusion if not fusion.is_empty() and not sim._new_build_decisions() else id
-		badge.custom_minimum_size = Vector2(40, 40)
-		badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		row.add_child(badge)
+		Kit.emblem(badge_column, fusion if not fusion.is_empty() and not sim._new_build_decisions() else id, accent, 48.0)
+		if int(card.get("max", 0)) >= 10 and tag in ["WEAPON", "SYSTEM", "ABILITY"]:
+			Kit.pips(badge_column, current, next_rank, accent)
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation", 3)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2577,7 +2691,7 @@ func _show_build() -> void:
 		if not live.is_empty(): Kit.label(body,"  ·  ".join(live),15,Kit.CYAN,true)
 		for id in sim.tech.owned:
 			var part: Array = Simulation.Tech.PARTS[id]
-			_info_card(body, part[0], part[1] + "  ·  " + Simulation.Tech.impact(sim,id), Kit.VIOLET)
+			_info_card(body, part[0], part[1] + "  ·  " + Simulation.Tech.impact(sim,id), Kit.VIOLET, [str(id)])
 	if not sim.mutations.is_empty():
 		_section(body, "Mutated weapons")
 		for mutation_id in sim.mutations:
@@ -2586,17 +2700,17 @@ func _show_build() -> void:
 				var detail: String = mutation.description
 				if mutation_id == sim.tech.get("mutation",""):
 					detail += "  ·  " + Simulation.Tech.impact(sim,mutation_id)
-				_info_card(body, str(mutation.name), detail, Kit.VIOLET)
+				_info_card(body, str(mutation.name), detail, Kit.VIOLET, [str(mutation_id)])
 	if not sim.weapon_evolutions.is_empty():
 		_section(body, "Weapon specializations")
 		for weapon in sim.weapon_evolutions:
 			for option in sim.content.weapon_evolutions.get(str(weapon), []):
 				if str(option.id) == str(sim.weapon_evolutions[weapon]):
-					_info_card(body, str(weapon).capitalize() + " · " + str(option.name), str(option.description), Kit.AMBER)
+					_info_card(body, str(weapon).capitalize() + " · " + str(option.name), str(option.description), Kit.AMBER, [str(option.id)])
 	_section(body, "Active abilities")
 	for slot in range(Catalog.ACTIVE_SLOTS):
 		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Kit.LINE, 12, 1, 12, 10))
+		panel.add_theme_stylebox_override("panel", Kit.plate(Kit.LINE, false, 12, 10))
 		body.add_child(panel)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
@@ -2612,10 +2726,7 @@ func _show_build() -> void:
 			Kit.label(text, "Pick an ability to fill it.", 15, Kit.DIM)
 			continue
 		var id: String = str(sim.active_slots[slot])
-		var badge := IconBadge.new()
-		badge.icon_id = id
-		badge.custom_minimum_size = Vector2(36, 36)
-		row.add_child(badge)
+		Kit.emblem(row, id, Color(0, 0, 0, 0), 44.0)
 		row.add_child(text)
 		var fused: Dictionary = sim.fusion_spec(id)
 		if not fused.is_empty():
@@ -2664,7 +2775,7 @@ func _show_build() -> void:
 		_section(body, "Prototype")
 		for id in sim.prototypes:
 			var spec: Dictionary = sim.prototype_spec(str(id))
-			_info_card(body, str(spec.name), "Gain: %s\nCost: %s" % [spec.benefit, spec.cost], Kit.CYAN)
+			_info_card(body, str(spec.name), "Gain: %s\nCost: %s" % [spec.benefit, spec.cost], Kit.CYAN, [str(id)])
 	if not sim.route_choice.is_empty():
 		Kit.label(body, "Current route: " + _route_name(sim.destination_choice if not sim.destination_choice.is_empty() else sim.route_choice), 16, Kit.CYAN)
 	_ui_button(body, "Hide full equipment list" if build_show_all else "Show all upgrades and Hangar ranks", _toggle_build_details, "ghost", 44)
@@ -2673,7 +2784,7 @@ func _show_build() -> void:
 			_section(body, str(group[1]))
 			for entry in sim.content.cards:
 				if entry.tag == group[0] and int(sim.upgrades.get(entry.id, 0)) > 0:
-					_info_card(body, "%s  ·  rank %d/10" % [entry.name, sim.upgrades[entry.id]], str(entry.description), Kit.AMBER if group[0] == "WEAPON" else Color("9fcbff"))
+					_info_card(body, "%s  ·  rank %d/10" % [entry.name, sim.upgrades[entry.id]], str(entry.description), Kit.AMBER if group[0] == "WEAPON" else Color("9fcbff"), [str(entry.id)])
 		_section(body, "Hangar ranks")
 		var hangar_lines := PackedStringArray()
 		for entry in Catalog.HANGAR:
@@ -2804,7 +2915,7 @@ func _show_archive_ending(reset_sound: bool = true) -> void:
 	if not Progress.artifact_available(profile, "custodian_core"):
 		var reward := _info_card(view.body, "Artifact earned · Custodian Core", str(Catalog.artifact("custodian_core").description) + " Available in Loadout after finishing.", HiddenSector.MINT)
 		reward.name = "CustodianCoreReveal"
-		reward.add_theme_stylebox_override("panel", Kit.box(Color("102723"), HiddenSector.MINT, 14, 2, 14, 12))
+		reward.add_theme_stylebox_override("panel", Kit.clip_corners(Kit.box(Color("102723"), HiddenSector.MINT, 14, 2, 14, 12), 14))
 		var art := ArchiveIllustration.new()
 		art.scene = "artifact"
 		art.reduced = bool(profile.reduced) or not reset_sound
@@ -2892,7 +3003,7 @@ func _show_stage_clear(reset_clock: bool = true) -> void:
 	title.add_theme_font_override("font", Kit.font(0, 0.7))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var panel := PanelContainer.new()
-	var style := Kit.box(Color(Color("0a1626"), 0.96), Kit.AMBER, 18, 2, 18, 16)
+	var style := Kit.clip_corners(Kit.box(Color(Color("0a1626"), 0.96), Kit.AMBER, 18, 2, 18, 16), 18)
 	panel.add_theme_stylebox_override("panel", style)
 	overlay.add_child(panel)
 	var w := minf(520.0, screen.x - 24.0)
@@ -2935,7 +3046,7 @@ func _show_stage_clear(reset_clock: bool = true) -> void:
 
 func _merchant_identity(parent: Node) -> void:
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel", Kit.box(Color("1d211f"), Kit.AMBER, 14, 2, 12, 12))
+	plate.add_theme_stylebox_override("panel", Kit.clip_corners(Kit.box(Color("1d211f"), Kit.AMBER, 14, 2, 12, 12), 14))
 	parent.add_child(plate)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -2979,6 +3090,11 @@ func _merchant_hail() -> void:
 	sound.play("card")
 	_show_merchant_shop()
 
+## Mutation and swap deals show what you would get; pacts have their own mark.
+func _offer_icon(offer: Dictionary) -> String:
+	var parts := str(offer.id).split(":")
+	return parts[parts.size() - 1] if parts.size() > 1 else str({"pact":"atom", "repair":"hull"}.get(parts[0], "salvage"))
+
 func _show_merchant_shop() -> void:
 	if sim.merchant_state != "shop":
 		return
@@ -2992,8 +3108,9 @@ func _show_merchant_shop() -> void:
 		var id: String = str(offer.id)
 		var card := _tap_card(view.body, _merchant_preview.bind(id), Kit.AMBER)
 		card_buttons.append(card.button)
-		Kit.caps(card.content, str(offer.tag), Kit.AMBER, 13)
-		Kit.label(card.content, str(offer.name), 20, Kit.TEXT, true)
+		var info := _emblem_row(card.content, [_offer_icon(offer)], Kit.AMBER)
+		Kit.caps(info, str(offer.tag), Kit.AMBER, 13)
+		Kit.label(info, str(offer.name), 20, Kit.TEXT, true)
 		_gain_cost(card.content, str(offer.gain), str(offer.cost))
 		if not sim.merchant_can_afford(id):
 			card.button.disabled = true
@@ -3113,9 +3230,10 @@ func _show_prototypes() -> void:
 		var part: Array = Simulation.Tech.PARTS[blueprint]
 		var special := _tap_card(view.body,_choose_blueprint,Kit.VIOLET)
 		special.button.name = "TechBlueprint"
-		Kit.caps(special.content,"Flight tech · instead of a prototype",Kit.VIOLET,13)
-		Kit.label(special.content,part[0],20,Kit.TEXT,true)
-		Kit.label(special.content,part[1],16,Kit.TEXT,true)
+		var special_info := _emblem_row(special.content, [blueprint], Kit.VIOLET)
+		Kit.caps(special_info,"Flight tech · instead of a prototype",Kit.VIOLET,13)
+		Kit.label(special_info,part[0],20,Kit.TEXT,true)
+		Kit.label(special_info,part[1],16,Kit.TEXT,true)
 	for i in range(sim.prototype_offers.size()):
 		var spec: Dictionary = sim.prototype_spec(str(sim.prototype_offers[i]))
 		var illegal: bool = str(spec.role) == "ILLEGAL TRADE"
@@ -3124,8 +3242,9 @@ func _show_prototypes() -> void:
 		card_buttons.append(card.button)
 		# Role chip and name have independent full-width lines. Side-by-side
 		# intrinsic widths used to force the final option past narrow screens.
-		Kit.caps(card.content, "BLACK MARKET" if illegal else str(spec.role), Kit.AMBER if illegal else Kit.MUTED, 12)
-		var title := Kit.label(card.content, str(spec.name), 19, Color.WHITE, true)
+		var info := _emblem_row(card.content, [str(sim.prototype_offers[i]).split(":")[-1]], Kit.AMBER if illegal else Kit.CYAN)
+		Kit.caps(info, "BLACK MARKET" if illegal else str(spec.role), Kit.AMBER if illegal else Kit.MUTED, 12)
+		var title := Kit.label(info, str(spec.name), 19, Color.WHITE, true)
 		title.add_theme_font_override("font", Kit.font(0, 0.45))
 		_gain_cost(card.content, _reward_text(str(spec.benefit)), _reward_text(str(spec.cost)))
 	_ui_button(view.bottom, "Save and quit to title", _show_menu, "ghost", 44)
@@ -3144,14 +3263,18 @@ func _gain_cost(parent: Node, gain: String, cost: String) -> void:
 	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(details)
 	for pair in [["Gain", gain, Kit.CYAN, Kit.TEXT], ["Cost", cost, Kit.AMBER, Color("ffd9b0")]]:
-		var section := VBoxContainer.new()
-		section.add_theme_constant_override("separation", 2)
-		section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		section.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		details.add_child(section)
-		Kit.caps(section, str(pair[0]), pair[2], 12)
-		var detail := Kit.label(section, str(pair[1]), 15, pair[3], true)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		details.add_child(line)
+		var tag := Kit.caps(line, str(pair[0]), pair[2], 12)
+		tag.custom_minimum_size = Vector2(44, 22)
+		tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var detail := Kit.label(line, str(pair[1]), 15, pair[3], true)
 		detail.custom_minimum_size.x = 0
+
+const ROUTE_ICONS := {"repair":"aegis", "overclock":"overdrive", "bounty":"focus", "shipyard":"gear", "research":"atom", "blockade":"strike", "rift":"arc", "pirates":"hook", "graveyard":"boulder", "smugglers":"swap", "uncharted":"star"}
 
 func _show_route_choice() -> void:
 	mode = "route"
@@ -3175,8 +3298,9 @@ func _show_route_choice() -> void:
 		var card := _tap_card(view.body, _choose_route.bind(str(route.id)), route.accent)
 		card.panel.name = "RouteChoice" + str(route.id).to_pascal_case()
 		card_buttons.append(card.button)
-		Kit.caps(card.content, str(route.tag), route.accent, 12)
-		var title := Kit.label(card.content, _route_name(str(route.id)), 19, Color.WHITE, true)
+		var info := _emblem_row(card.content, [ROUTE_ICONS.get(str(route.id), "signal")], route.accent)
+		Kit.caps(info, str(route.tag), route.accent, 12)
+		var title := Kit.label(info, _route_name(str(route.id)), 19, Color.WHITE, true)
 		title.add_theme_font_override("font", Kit.font(0, 0.45))
 		if sim.expedition_active() and sim.destination_rules_version >= 1:
 			var summary: Dictionary = ExpeditionPresentation.preview(route, sim.hull / maxf(1.0, sim.max_hull), sim.stage + 1)
@@ -3200,9 +3324,10 @@ func _show_mutation_lab() -> void:
 		var card := _tap_card(view.body, _choose_lab_mutation.bind(str(id)), Kit.VIOLET)
 		card.panel.name = "LabMutation" + str(id).to_pascal_case()
 		card_buttons.append(card.button)
-		Kit.caps(card.content, str(spec.requires).capitalize() + " · one mutation per run", Kit.VIOLET, 12)
-		Kit.label(card.content, str(spec.name), 19, Color.WHITE, true)
-		Kit.label(card.content, str(spec.description), 16, Kit.TEXT, true)
+		var info := _emblem_row(card.content, [str(id)], Kit.VIOLET)
+		Kit.caps(info, str(spec.requires).capitalize() + " · one mutation per run", Kit.VIOLET, 12)
+		Kit.label(info, str(spec.name), 19, Color.WHITE, true)
+		Kit.label(info, str(spec.description), 16, Kit.TEXT, true)
 	var skip := _ui_button(reading_footer, "Skip mutation", _choose_lab_mutation.bind("skip"), "secondary", 54, true)
 	_ui_button(view.bottom, "Save and quit to title", _show_menu, "ghost", 44)
 	_focus(skip if card_buttons.is_empty() else card_buttons[0])
@@ -3227,7 +3352,7 @@ func _show_results() -> void:
 		Kit.label(view.top, "Your win and Cores are saved.", 16, HiddenSector.MINT, true)
 	# Cores first: it is what the run was for.
 	var hero := PanelContainer.new()
-	hero.add_theme_stylebox_override("panel", Kit.box(Color("1b160f"), Color("4d3c22"), 16, 1, 16, 14))
+	hero.add_theme_stylebox_override("panel", Kit.clip_corners(Kit.box(Color("1b160f"), Color("4d3c22"), 16, 1, 16, 14), 16))
 	body.add_child(hero)
 	var hero_row := HBoxContainer.new()
 	hero_row.add_theme_constant_override("separation", 12)
@@ -3369,7 +3494,7 @@ func _bar_rows(parent: Node, heading: String, rows: Array, tint: Color) -> void:
 		return
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", Kit.box(Kit.SURFACE, Kit.LINE, 14, 1, 14, 12))
+	panel.add_theme_stylebox_override("panel", Kit.plate())
 	parent.add_child(panel)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 6)
@@ -4431,7 +4556,7 @@ func _show_challenges() -> void:
 	var artifact := Catalog.artifact(rule.artifact)
 	var body: VBoxContainer = view.body
 	Kit.label(body,"Open to all. Normal difficulty and Vale. Weekly uses a fixed 32% Hangar. Gauntlet uses a full Hangar. Each event has its own save. Your campaign and Daily stay where you left them.",15,Kit.MUTED,true)
-	_section(body,"Weekly · "+str(rule.id))
+	_section(body,"Weekly · "+_pretty_day(str(rule.id)))
 	_info_card(body,str(rule.ship).capitalize()+" · "+str(artifact.name),str(artifact.description)+"\nFour worlds. Earn 25 Cores per new boss this week. Kills and bonus Cores add points. Resets Monday at 00:00 UTC.")
 	var first := _event_action(body,"weekly",rule.id)
 	_section(body,"Boss Gauntlet")
@@ -4508,8 +4633,9 @@ func _show_refits() -> void:
 	for i in Challenges.REFITS.size():
 		var spec: Array = Challenges.REFITS[i]
 		var card := _tap_card(view.body,_take_refit.bind(i),Kit.AMBER if i == 2 else Kit.CYAN)
-		Kit.label(card.content,spec[0],20,Kit.TEXT,true)
-		Kit.label(card.content,spec[1],16,Kit.MUTED,true)
+		var info := _emblem_row(card.content, [["pulse", "arc", "aegis"][i]], Kit.AMBER if i == 2 else Kit.CYAN)
+		Kit.label(info,spec[0],20,Kit.TEXT,true)
+		Kit.label(info,spec[1],16,Kit.MUTED,true)
 		if i == 0: _focus(card.button)
 	_ui_button(reading_footer,"Save and quit to title",_show_menu,"ghost",48,true).disabled = not saved
 
