@@ -14,17 +14,23 @@ const SURFACE := Color("0e1a2a")
 const SURFACE_HI := Color("142438")
 const LINE := Color("22364a")
 
+const IconBadge = preload("res://scripts/icon_badge.gd")
+## Chakra Petch SemiBold, SIL Open Font License (assets/fonts/ChakraPetch-OFL.txt).
+const DISPLAY := preload("res://assets/fonts/ChakraPetch-SemiBold.ttf")
+
 static var _fonts := {}
 static var _core: ImageTexture
 
-## Open Sans with optional tracking and weight, for wordmarks and caps labels.
+## Display face with optional tracking and weight, for titles, caps and buttons.
+## Body copy stays in the engine's Open Sans, which also fills missing glyphs.
 static func font(tracking: int = 0, embolden: float = 0.0) -> Font:
 	var key := "%d:%.2f" % [tracking, embolden]
 	if not _fonts.has(key):
 		var variation := FontVariation.new()
-		variation.base_font = ThemeDB.fallback_font
+		variation.base_font = DISPLAY
+		variation.fallbacks = [ThemeDB.fallback_font]
 		variation.spacing_glyph = tracking
-		variation.variation_embolden = embolden
+		variation.variation_embolden = embolden * 0.5
 		_fonts[key] = variation
 	return _fonts[key]
 
@@ -40,6 +46,46 @@ static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 10, 
 	style.content_margin_bottom = pad_y
 	style.anti_aliasing = true
 	return style
+
+## Flat panel with two clipped corners, the one shape every menu surface uses.
+static func plate(border: Color = LINE, lit: bool = false, pad_x: float = 14.0, pad_y: float = 12.0) -> StyleBoxFlat:
+	return clip_corners(box(SURFACE_HI if lit else SURFACE, border, 0, 2 if lit else 1, pad_x, pad_y), 14)
+
+static func clip_corners(style: StyleBoxFlat, cut: int) -> StyleBoxFlat:
+	style.set_corner_radius_all(2)
+	style.corner_radius_top_right = cut
+	style.corner_radius_bottom_left = cut
+	style.corner_detail = 1
+	return style
+
+## Framed insignia for menus. Locked entries show a blank plate.
+static func emblem(parent: Node, id: String, accent: Color = Color(0, 0, 0, 0), px: float = 52.0, locked: bool = false) -> Control:
+	var badge := IconBadge.new()
+	badge.icon_id = id
+	badge.plate = true
+	badge.accent = accent
+	badge.locked = locked
+	parent.add_child(badge)
+	# IconBadge sets its own small minimum when it enters the tree.
+	badge.custom_minimum_size = Vector2(px, px)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	return badge
+
+## Two or three small emblems overlapped into one square, for combinations.
+static func cluster(parent: Node, ids: Array, accent: Color, px: float = 56.0) -> Control:
+	var frame := Control.new()
+	frame.custom_minimum_size = Vector2(px, px)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(frame)
+	var three := ids.size() > 2
+	var each := px * (0.54 if three else 0.64)
+	var spots := [Vector2(0, 0), Vector2(px - each, 0), Vector2((px - each) * 0.5, px - each)] if three else [Vector2(0, 0), Vector2(px - each, px - each)]
+	for i in range(mini(ids.size(), spots.size())):
+		var small := emblem(frame, str(ids[i]), accent, each)
+		small.position = spots[i]
+		small.size = Vector2(each, each)
+	return frame
 
 ## Amber salvage core, drawn once so it never depends on a font glyph.
 static func core_texture() -> Texture2D:
@@ -73,6 +119,8 @@ static func label(parent: Node, text_value: String, font_size: int, color: Color
 	node.text = text_value
 	node.add_theme_font_size_override("font_size", font_size)
 	node.add_theme_color_override("font_color", color)
+	if font_size >= 19:
+		node.add_theme_font_override("font", font(0, 0.2))
 	if wrap:
 		node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -101,18 +149,17 @@ static func style_button(button: Button, kind: String = "secondary", font_size: 
 		"selected": [Color("173a40"), CYAN, Color("1c4850"), Color("123036"), Color.WHITE],
 	}
 	var spec: Array = fills.get(kind, fills.secondary)
-	button.add_theme_stylebox_override("normal", box(spec[0], spec[1], radius, 1, pad_x, 8))
-	button.add_theme_stylebox_override("hover", box(spec[2], spec[1] if kind != "secondary" else CYAN, radius, 1, pad_x, 8))
-	button.add_theme_stylebox_override("pressed", box(spec[3], spec[1], radius, 1, pad_x, 8))
-	button.add_theme_stylebox_override("disabled", box(Color("0b1420") if kind != "ghost" else Color(0, 0, 0, 0), Color("1a2a3a") if kind != "ghost" else Color(0, 0, 0, 0), radius, 1, pad_x, 8))
-	var focus := box(Color(0, 0, 0, 0), AMBER, radius, 2, pad_x, 8)
-	button.add_theme_stylebox_override("focus", focus)
+	var clip := 0 if kind == "ghost" else radius
+	button.add_theme_stylebox_override("normal", clip_corners(box(spec[0], spec[1], radius, 1, pad_x, 8), clip))
+	button.add_theme_stylebox_override("hover", clip_corners(box(spec[2], spec[1] if kind != "secondary" else CYAN, radius, 1, pad_x, 8), clip))
+	button.add_theme_stylebox_override("pressed", clip_corners(box(spec[3], spec[1], radius, 1, pad_x, 8), clip))
+	button.add_theme_stylebox_override("disabled", clip_corners(box(Color("0b1420") if kind != "ghost" else Color(0, 0, 0, 0), Color("1a2a3a") if kind != "ghost" else Color(0, 0, 0, 0), radius, 1, pad_x, 8), clip))
+	button.add_theme_stylebox_override("focus", clip_corners(box(Color(0, 0, 0, 0), AMBER, radius, 2, pad_x, 8), clip))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		button.add_theme_color_override(state, spec[4])
 	button.add_theme_color_override("font_disabled_color", DIM)
 	button.add_theme_font_size_override("font_size", font_size)
-	if kind == "primary":
-		button.add_theme_font_override("font", font(1, 0.45))
+	button.add_theme_font_override("font", font(1, 0.45) if kind == "primary" else font(0, 0.1))
 
 static func meter(parent: Node, value: float, tint: Color = CYAN, height: float = 6.0) -> Control:
 	var bar := Meter.new()
@@ -133,6 +180,30 @@ static func glyph(parent: Node, kind: String, tint: Color = TEXT, px: float = 22
 	parent.add_child(icon)
 	return icon
 
+static func pips(parent: Node, from: int, to: int, tint: Color) -> Control:
+	var bar := Pips.new()
+	bar.from = from
+	bar.to = to
+	bar.tint = tint
+	bar.custom_minimum_size = Vector2(0, 7)
+	parent.add_child(bar)
+	return bar
+
+## Ten ranks: owned solid, added by this pick bright. Ranks 5 and 10 stand
+## taller because they carry a bonus.
+class Pips extends Control:
+	var from := 0
+	var to := 0
+	var tint := Color("66f5df")
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var w := (size.x - 9.0) / 10.0
+		for i in range(10):
+			var color := tint.darkened(0.45) if i < from else (tint.lightened(0.3) if i < to else Color("243648"))
+			var inset := 0.0 if (i + 1) % 5 == 0 else 2.0
+			draw_rect(Rect2(i * (w + 1.0), inset, w, size.y - inset * 2.0), color)
+
 class Meter extends Control:
 	var value := 0.5
 	var tint := Color("66f5df")
@@ -141,7 +212,8 @@ class Meter extends Control:
 	func _draw() -> void:
 		var r := size.y * 0.5
 		draw_rect(Rect2(Vector2.ZERO, size), Color("1a2a3b"))
-		draw_rect(Rect2(Vector2.ZERO, Vector2(maxf(r, size.x * clampf(value, 0.0, 1.0)), size.y)), tint)
+		if value > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, Vector2(maxf(r, size.x * minf(value, 1.0)), size.y)), tint)
 
 ## Vector glyphs for chrome (back, settings, close, lock, check, play).
 class Glyph extends Control:
@@ -176,6 +248,32 @@ class Glyph extends Control:
 				draw_polyline(PackedVector2Array([Vector2(-7, 0), Vector2(-2, 5), Vector2(8, -6)]), tint, 2.8, true)
 			"play":
 				draw_colored_polygon(PackedVector2Array([Vector2(-5, -8), Vector2(8, 0), Vector2(-5, 8)]), tint)
+			"hangar":
+				draw_polyline(PackedVector2Array([Vector2(-10, 9), Vector2(-10, -3), Vector2(0, -9), Vector2(10, -3), Vector2(10, 9)]), tint, 2.0, true)
+				draw_colored_polygon(PackedVector2Array([Vector2(0, -4), Vector2(6, 8), Vector2(0, 5), Vector2(-6, 8)]), tint)
+			"codex":
+				draw_polyline(PackedVector2Array([Vector2(0, -6), Vector2(-4, -8), Vector2(-10, -8), Vector2(-10, 7), Vector2(-4, 7), Vector2(0, 9), Vector2(4, 7), Vector2(10, 7), Vector2(10, -8), Vector2(4, -8), Vector2(0, -6), Vector2(0, 9)]), tint, 2.0, true)
+				for y in [-3, 1]:
+					draw_line(Vector2(-7, y), Vector2(-3, y + 1), tint, 1.5, true)
+					draw_line(Vector2(7, y), Vector2(3, y + 1), tint, 1.5, true)
+			"awards":
+				draw_colored_polygon(PackedVector2Array([Vector2(-6, -9), Vector2(6, -9), Vector2(4, 0), Vector2(0, 3), Vector2(-4, 0)]), tint)
+				for side in [-1, 1]:
+					draw_arc(Vector2(side * 6, -5), 3.6, -PI / 2 if side > 0 else PI / 2, PI / 2 if side > 0 else PI * 1.5, 10, tint, 1.7, true)
+				draw_line(Vector2(0, 2), Vector2(0, 7), tint, 2.4, true)
+				draw_line(Vector2(-5, 9), Vector2(5, 9), tint, 2.4, true)
+			"rivals":
+				draw_arc(Vector2(0, -2), 7.5, PI * 0.85, PI * 2.15, 20, tint, 2.0, true)
+				draw_polyline(PackedVector2Array([Vector2(-6.7, 1.4), Vector2(-4, 4), Vector2(-4, 9), Vector2(4, 9), Vector2(4, 4), Vector2(6.7, 1.4)]), tint, 2.0, true)
+				for side in [-1, 1]:
+					draw_circle(Vector2(side * 3.2, -1), 2.0, tint)
+			"guide":
+				draw_arc(Vector2.ZERO, 9.0, 0, TAU, 28, tint, 2.0, true)
+				draw_colored_polygon(PackedVector2Array([Vector2(5, -5), Vector2(1.6, 1.6), Vector2(-5, 5), Vector2(-1.6, -1.6)]), tint)
+			"events":
+				for side in [-1, 1]:
+					draw_line(Vector2(-8 * side, -8), Vector2(6 * side, 6), tint, 2.2, true)
+					draw_line(Vector2(2 * side, 8), Vector2(8 * side, 2), tint, 2.2, true)
 			"plus":
 				draw_line(Vector2(-6, 0), Vector2(6, 0), tint, 2.6, true)
 				draw_line(Vector2(0, -6), Vector2(0, 6), tint, 2.6, true)
